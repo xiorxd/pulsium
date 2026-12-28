@@ -102,7 +102,9 @@ jobs:
         with:
           name: pulsium
       - run: sha256sum pulsium.exe > pulsium.exe.sha256
-      - run: gh release create "$GITHUB_REF_NAME" pulsium.exe pulsium.exe.sha256 --generate-notes
+      - run: |
+          gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" pulsium.exe pulsium.exe.sha256 --clobber
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
