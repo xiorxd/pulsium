@@ -148,6 +148,15 @@ Ayarlar `HKEY_CURRENT_USER\Software\Pulsium` altında saklanır. Bağlanan veya 
 - Tarama, düşük öncelikli geçici bir iş parçacığında yapılır ve bitince kapanır.
 - Yenileme zamanlayıcısı esnektir; Windows onu diğer işlerle birleştirerek işlemciyi ayrıca uyandırmaz.
 
+GitHub Actions üzerindeki Windows makinesinde, kablosuz cihaz bağlı değilken ölçülen değerler:
+
+| Ölçüm | Değer |
+| --- | --- |
+| Dosya boyutu | yaklaşık 95 KB |
+| Özel bellek | 2,8 MB |
+| Çalışma kümesi (paylaşılan Windows kitaplıkları dahil) | 13,9 MB |
+| 20 saniye boştayken işlemci süresi | 0 ms |
+
 Daha da az tüketim için yenileme aralığını 15 veya 30 dakika yapın.
 
 ## Sorun giderme
