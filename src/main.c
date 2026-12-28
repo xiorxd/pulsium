@@ -1,0 +1,460 @@
+#include "device.h"
+#include "icon.h"
+#include "settings.h"
+#include "text.h"
+
+#include <windowsx.h>
+#include <shellapi.h>
+#include <initguid.h>
+#include <dbt.h>
+#include <bluetoothapis.h>
+#include <bthdef.h>
+
+#define WM_TRAY (WM_APP + 1)
+#define WM_SCAN_DONE (WM_APP + 2)
+
+#define DEVICE_SETTLE_MS 2000
+#define DEVICE_FOLLOWUP_MS 12000
+
+enum { TIMER_PERIODIC = 1, TIMER_SETTLE, TIMER_FOLLOWUP };
+
+enum {
+    CMD_REFRESH = 1,
+    CMD_AUTOMATIC,
+    CMD_AUTOSTART,
+    CMD_EXIT,
+    CMD_ALERT = 100,
+    CMD_INTERVAL = 200,
+    CMD_DEVICE = 300
+};
+
+static const DWORD alert_choices[] = {0, 10, 20, 30};
+static const DWORD interval_choices[] = {1, 5, 15, 30};
+
+static HWND window;
+static UINT taskbar_created;
+static Settings settings;
+static DeviceList devices;
+static DeviceList alerted;
+static BOOL scanned, scanning, rescan;
+static HICON tray_icon;
+static HANDLE radio;
+static HDEVNOTIFY radio_events;
+
+static Device *find_by_id(DeviceList *list, const wchar_t *id)
+{
+    for (int i = 0; i < list->count; i++)
+        if (!lstrcmpW(list->items[i].id, id))
+            return &list->items[i];
+    return NULL;
+}
+
+static const Device *displayed_device(void)
+{
+    const Device *lowest = settings.pinned[0] ? find_by_id(&devices, settings.pinned) : NULL;
+
+    if (lowest)
+        return lowest;
+    for (int i = 0; i < devices.count; i++) {
+        const Device *device = &devices.items[i];
+        if (device->connected && device->battery != BATTERY_UNKNOWN &&
+            (!lowest || device->battery < lowest->battery))
+            lowest = device;
+    }
+    return lowest;
+}
+
+static void build_tooltip(wchar_t *tip, int capacity)
+{
+    int used = 0;
+
+    tip[0] = L'\0';
+    for (int pass = 1; pass >= 0; pass--) {
+        for (int i = 0; i < devices.count; i++) {
+            const Device *device = &devices.items[i];
+            wchar_t status[48], line[NAME_CHARS + 64];
+            int length;
+
+            if (device->connected != pass)
+                continue;
+            format_status(device, status);
+            length = wsprintfW(line, L"%s%s: %s", used ? L"\n" : L"", device->name, status);
+            if (used + length >= capacity)
+                return;
+            lstrcpyW(tip + used, line);
+            used += length;
+        }
+    }
+    if (!used)
+        lstrcpynW(tip, text(scanned ? TEXT_NO_DEVICES : TEXT_SCANNING), capacity);
+}
+
+static void update_tray(DWORD action)
+{
+    NOTIFYICONDATAW data = {
+        .cbSize = sizeof data,
+        .hWnd = window,
+        .uID = 1,
+        .uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP,
+        .uCallbackMessage = WM_TRAY,
+    };
+    HICON previous = tray_icon;
+
+    tray_icon = create_battery_icon(displayed_device(), GetSystemMetrics(SM_CXSMICON));
+    data.hIcon = tray_icon;
+    build_tooltip(data.szTip, ARRAYSIZE(data.szTip));
+
+    if (!Shell_NotifyIconW(action, &data) && action == NIM_MODIFY)
+        action = Shell_NotifyIconW(NIM_ADD, &data) ? NIM_ADD : NIM_MODIFY;
+    if (action == NIM_ADD) {
+        data.uVersion = NOTIFYICON_VERSION_4;
+        Shell_NotifyIconW(NIM_SETVERSION, &data);
+    }
+    if (previous)
+        DestroyIcon(previous);
+}
+
+static void show_alert(const Device *device)
+{
+    NOTIFYICONDATAW data = {
+        .cbSize = sizeof data,
+        .hWnd = window,
+        .uID = 1,
+        .uFlags = NIF_INFO,
+        .dwInfoFlags = NIIF_WARNING | NIIF_RESPECT_QUIET_TIME,
+    };
+    wchar_t status[48];
+
+    format_status(device, status);
+    lstrcpynW(data.szInfoTitle, text(TEXT_LOW_BATTERY), ARRAYSIZE(data.szInfoTitle));
+    wsprintfW(data.szInfo, L"%s: %s", device->name, status);
+    Shell_NotifyIconW(NIM_MODIFY, &data);
+}
+
+static void check_alerts(void)
+{
+    for (int i = 0; i < devices.count; i++) {
+        const Device *device = &devices.items[i];
+        Device *known = find_by_id(&alerted, device->id);
+
+        if (!device->connected || device->battery == BATTERY_UNKNOWN)
+            continue;
+        if (device->charging || device->battery > (int)settings.alert_percent) {
+            if (known)
+                *known = alerted.items[--alerted.count];
+        } else if (settings.alert_percent && !known) {
+            add_device(&alerted, device->id, device->name);
+            show_alert(device);
+        }
+    }
+}
+
+static DWORD WINAPI scan_thread(void *unused)
+{
+    DeviceList *list = HeapAlloc(GetProcessHeap(), 0, sizeof *list);
+
+    (void)unused;
+    if (list)
+        scan_devices(list);
+    if (!PostMessageW(window, WM_SCAN_DONE, 0, (LPARAM)list) && list)
+        HeapFree(GetProcessHeap(), 0, list);
+    return 0;
+}
+
+static void start_scan(void)
+{
+    HANDLE thread;
+
+    if (scanning) {
+        rescan = TRUE;
+        return;
+    }
+    thread = CreateThread(NULL, 128 * 1024, scan_thread, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+    if (!thread)
+        return;
+    SetThreadPriority(thread, THREAD_PRIORITY_LOWEST);
+    CloseHandle(thread);
+    scanning = TRUE;
+}
+
+static void finish_scan(DeviceList *list)
+{
+    scanning = FALSE;
+    if (list) {
+        devices = *list;
+        HeapFree(GetProcessHeap(), 0, list);
+        scanned = TRUE;
+        update_tray(NIM_MODIFY);
+        check_alerts();
+    }
+    if (rescan) {
+        rescan = FALSE;
+        start_scan();
+    }
+}
+
+static void schedule_periodic_scan(void)
+{
+    UINT period = settings.interval_minutes * 60000;
+
+    SetCoalescableTimer(window, TIMER_PERIODIC, period, NULL, period / 10);
+}
+
+static void close_radio(void)
+{
+    if (radio_events)
+        UnregisterDeviceNotification(radio_events);
+    if (radio)
+        CloseHandle(radio);
+    radio_events = NULL;
+    radio = NULL;
+}
+
+static void open_radio(void)
+{
+    BLUETOOTH_FIND_RADIO_PARAMS params = {sizeof params};
+    DEV_BROADCAST_HANDLE filter = {.dbch_size = sizeof filter, .dbch_devicetype = DBT_DEVTYP_HANDLE};
+    HBLUETOOTH_RADIO_FIND search;
+
+    if (radio)
+        return;
+    search = BluetoothFindFirstRadio(&params, &radio);
+    if (!search) {
+        radio = NULL;
+        return;
+    }
+    BluetoothFindRadioClose(search);
+    filter.dbch_handle = radio;
+    radio_events = RegisterDeviceNotificationW(window, &filter, DEVICE_NOTIFY_WINDOW_HANDLE);
+    if (!radio_events)
+        close_radio();
+}
+
+static void on_device_change(WPARAM event, const DEV_BROADCAST_HDR *header)
+{
+    const DEV_BROADCAST_HANDLE *source = (const DEV_BROADCAST_HANDLE *)header;
+    BOOL from_radio = header && event != DBT_DEVNODES_CHANGED &&
+                      header->dbch_devicetype == DBT_DEVTYP_HANDLE;
+
+    if (from_radio && (event == DBT_DEVICEQUERYREMOVE || event == DBT_DEVICEREMOVECOMPLETE)) {
+        close_radio();
+    } else if (event == DBT_DEVNODES_CHANGED) {
+        SetTimer(window, TIMER_SETTLE, DEVICE_SETTLE_MS, NULL);
+    } else if (from_radio && event == DBT_CUSTOMEVENT &&
+               IsEqualGUID(&source->dbch_eventguid, &GUID_BLUETOOTH_HCI_EVENT)) {
+        SetTimer(window, TIMER_SETTLE, DEVICE_SETTLE_MS, NULL);
+        SetTimer(window, TIMER_FOLLOWUP, DEVICE_FOLLOWUP_MS, NULL);
+    }
+}
+
+static void append_device(HMENU menu, const Device *device, int index)
+{
+    wchar_t status[48], label[NAME_CHARS * 2 + 64];
+    int used = 0;
+
+    for (const wchar_t *c = device->name; *c; c++) {
+        if (*c == L'&')
+            label[used++] = L'&';
+        label[used++] = *c;
+    }
+    format_status(device, status);
+    wsprintfW(label + used, L"\t%s", status);
+    AppendMenuW(menu, lstrcmpW(settings.pinned, device->id) ? MF_STRING : MF_STRING | MF_CHECKED,
+                CMD_DEVICE + index, label);
+}
+
+static void append_choices(HMENU menu, TextId title, UINT base, const DWORD *choices, int count,
+                           DWORD current)
+{
+    HMENU submenu = CreatePopupMenu();
+
+    for (int i = 0; i < count; i++) {
+        wchar_t label[32];
+
+        if (base == CMD_INTERVAL)
+            wsprintfW(label, text(TEXT_MINUTES), choices[i]);
+        else if (choices[i])
+            format_percent((int)choices[i], label);
+        else
+            lstrcpyW(label, text(TEXT_OFF));
+        AppendMenuW(submenu, choices[i] == current ? MF_CHECKED : MF_STRING, base + i, label);
+    }
+    AppendMenuW(menu, MF_POPUP, (UINT_PTR)submenu, text(title));
+}
+
+static void pin_device(const wchar_t *id)
+{
+    lstrcpynW(settings.pinned, id, ID_CHARS);
+    save_settings(&settings);
+    update_tray(NIM_MODIFY);
+}
+
+static void run_command(UINT command, const DeviceList *shown)
+{
+    if (command >= CMD_DEVICE && command < CMD_DEVICE + (UINT)shown->count) {
+        pin_device(shown->items[command - CMD_DEVICE].id);
+    } else if (command >= CMD_INTERVAL && command < CMD_INTERVAL + ARRAYSIZE(interval_choices)) {
+        settings.interval_minutes = interval_choices[command - CMD_INTERVAL];
+        save_settings(&settings);
+        schedule_periodic_scan();
+    } else if (command >= CMD_ALERT && command < CMD_ALERT + ARRAYSIZE(alert_choices)) {
+        settings.alert_percent = alert_choices[command - CMD_ALERT];
+        save_settings(&settings);
+        alerted.count = 0;
+        check_alerts();
+    } else if (command == CMD_AUTOMATIC) {
+        pin_device(L"");
+    } else if (command == CMD_REFRESH) {
+        start_scan();
+    } else if (command == CMD_AUTOSTART) {
+        set_autostart(!autostart_enabled());
+    } else if (command == CMD_EXIT) {
+        DestroyWindow(window);
+    }
+}
+
+static void show_menu(int x, int y)
+{
+    static BOOL open;
+    DeviceList shown = devices;
+    HMENU menu;
+    UINT command;
+
+    if (open)
+        return;
+    open = TRUE;
+    menu = CreatePopupMenu();
+
+    for (int i = 0; i < shown.count; i++)
+        append_device(menu, &shown.items[i], i);
+    if (!shown.count)
+        AppendMenuW(menu, MF_GRAYED, 0, text(scanned ? TEXT_NO_DEVICES : TEXT_SCANNING));
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, settings.pinned[0] ? MF_STRING : MF_CHECKED, CMD_AUTOMATIC, text(TEXT_AUTOMATIC));
+    AppendMenuW(menu, MF_STRING, CMD_REFRESH, text(TEXT_REFRESH));
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    append_choices(menu, TEXT_ALERT, CMD_ALERT, alert_choices, ARRAYSIZE(alert_choices),
+                   settings.alert_percent);
+    append_choices(menu, TEXT_INTERVAL, CMD_INTERVAL, interval_choices, ARRAYSIZE(interval_choices),
+                   settings.interval_minutes);
+    AppendMenuW(menu, autostart_enabled() ? MF_CHECKED : MF_STRING, CMD_AUTOSTART, text(TEXT_AUTOSTART));
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, CMD_EXIT, text(TEXT_EXIT));
+
+    SetForegroundWindow(window);
+    command = (UINT)TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON |
+                                     GetSystemMetrics(SM_MENUDROPALIGNMENT), x, y, window, NULL);
+    PostMessageW(window, WM_NULL, 0, 0);
+    DestroyMenu(menu);
+    open = FALSE;
+    run_command(command, &shown);
+}
+
+static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
+{
+    switch (message) {
+    case WM_TRAY:
+        if (LOWORD(lparam) == WM_CONTEXTMENU || LOWORD(lparam) == NIN_SELECT ||
+            LOWORD(lparam) == NIN_KEYSELECT)
+            show_menu(GET_X_LPARAM(wparam), GET_Y_LPARAM(wparam));
+        return 0;
+    case WM_SCAN_DONE:
+        finish_scan((DeviceList *)lparam);
+        return 0;
+    case WM_TIMER:
+        if (wparam != TIMER_PERIODIC)
+            KillTimer(hwnd, wparam);
+        open_radio();
+        start_scan();
+        return 0;
+    case WM_DEVICECHANGE:
+        on_device_change(wparam, (const DEV_BROADCAST_HDR *)lparam);
+        return TRUE;
+    case WM_POWERBROADCAST:
+        if (wparam == PBT_APMRESUMEAUTOMATIC)
+            SetTimer(hwnd, TIMER_SETTLE, DEVICE_SETTLE_MS, NULL);
+        return TRUE;
+    case WM_DESTROY: {
+        NOTIFYICONDATAW data = {.cbSize = sizeof data, .hWnd = hwnd, .uID = 1};
+        Shell_NotifyIconW(NIM_DELETE, &data);
+        close_radio();
+        PostQuitMessage(0);
+        return 0;
+    }
+    }
+    if (taskbar_created && message == taskbar_created) {
+        update_tray(NIM_ADD);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+static void write_utf8(const wchar_t *line)
+{
+    char buffer[512];
+    DWORD written;
+    int length = WideCharToMultiByte(CP_UTF8, 0, line, -1, buffer, sizeof buffer, NULL, NULL);
+
+    if (length > 1)
+        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), buffer, (DWORD)length - 1, &written, NULL);
+}
+
+static void print_devices(void)
+{
+    static DeviceList list;
+
+    scan_devices(&list);
+    for (int i = 0; i < list.count; i++) {
+        wchar_t status[48], line[NAME_CHARS + 64];
+        format_status(&list.items[i], status);
+        wsprintfW(line, L"%s: %s\r\n", list.items[i].name, status);
+        write_utf8(line);
+    }
+    if (!list.count) {
+        write_utf8(text(TEXT_NO_DEVICES));
+        write_utf8(L"\r\n");
+    }
+}
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int show)
+{
+    WNDCLASSW window_class = {
+        .lpfnWndProc = window_proc,
+        .hInstance = instance,
+        .lpszClassName = L"PulsiumWindow",
+    };
+    MSG message;
+
+    (void)previous;
+    (void)show;
+    if (!lstrcmpiW(arguments, L"--list")) {
+        print_devices();
+        return 0;
+    }
+
+    CreateMutexW(NULL, FALSE, L"Local\\PulsiumSingleInstance");
+    if (GetLastError() == ERROR_ALREADY_EXISTS)
+        return 0;
+
+    load_settings(&settings);
+    if (autostart_enabled())
+        set_autostart(TRUE);
+
+    taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
+    RegisterClassW(&window_class);
+    window = CreateWindowExW(WS_EX_TOOLWINDOW, window_class.lpszClassName, L"Pulsium", WS_POPUP,
+                             0, 0, 0, 0, NULL, NULL, instance, NULL);
+    if (!window)
+        return 1;
+
+    update_tray(NIM_ADD);
+    open_radio();
+    start_scan();
+    schedule_periodic_scan();
+
+    while (GetMessageW(&message, NULL, 0, 0) > 0) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    return (int)message.wParam;
+}
