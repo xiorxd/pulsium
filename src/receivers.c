@@ -29,6 +29,12 @@ typedef struct {
 static Remembered remembered[MAX_REMEMBERED];
 static int next_remembered;
 static unsigned current_scan;
+static LONG retry_requested;
+
+void retry_silent_receivers(void)
+{
+    InterlockedExchange(&retry_requested, 1);
+}
 
 static BOOL send_output(HidPort *port, Protocol protocol, const BYTE *request, int length)
 {
@@ -448,6 +454,9 @@ void scan_receivers(DeviceList *list, HidCollections *collections)
     int first = list->count, kept = first;
 
     current_scan++;
+    if (InterlockedExchange(&retry_requested, 0))
+        for (int i = 0; i < MAX_REMEMBERED; i++)
+            remembered[i].failures = 0;
     for (int i = 0; i < collections->count; i++) {
         HidCollection *collection = &collections->items[i];
         const Model *model = next_model(collection, NULL);

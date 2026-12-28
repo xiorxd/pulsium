@@ -10,9 +10,18 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+      - name: Install the compiler
+        run: |
+          options="-o Acquire::Retries=3 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15"
+          for attempt in 1 2 3 4; do
+            sudo timeout 60 apt-get $options update || true
+            sudo timeout 120 apt-get $options install -y gcc-mingw-w64-x86-64 && exit 0
+            sudo dpkg --configure -a
+          done
+          exit 1
       - run: make test
       - run: make
       - run: make preview
@@ -66,7 +75,19 @@ jobs:
           Add-Type -Namespace Native -Name User -MemberDefinition '
             [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t);
             [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr p, IntPtr a, string c, string t);
-            [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);'
+            [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            public struct RECT { public int Left, Top, Right, Bottom; }'
+          function Click($x, $y, $down, $up) {
+            [void][Native.User]::SetCursorPos($x, $y)
+            Start-Sleep -Milliseconds 300
+            [Native.User]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero)
+            [Native.User]::mouse_event($up, 0, 0, 0, [UIntPtr]::Zero)
+          }
+          function MenuOpen { [Native.User]::FindWindowW("#32768", [NullString]::Value) -ne [IntPtr]::Zero }
           function Capture($name) {
             $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
@@ -81,10 +102,33 @@ jobs:
           $bar = [Native.User]::FindWindowW("Shell_TrayWnd", $null)
           $widget = [Native.User]::FindWindowExW($bar, [IntPtr]::Zero, "PulsiumTaskbarWidget", "Pulsium")
           "Taskbar $bar, widget $widget"
-          [void][Native.User]::PostMessageW($widget, 0x0202, [IntPtr]::Zero, [IntPtr]::Zero)
+          $area = New-Object Native.User+RECT
+          [void][Native.User]::GetWindowRect($widget, [ref]$area)
+          $middle = [int](($area.Top + $area.Bottom) / 2)
+          Click ($area.Left + 30) $middle 2 4
+          Start-Sleep 1
+          if (MenuOpen) { "Left click opened a menu"; exit 1 }
+          Click ($area.Left + 30) $middle 8 16
+          Start-Sleep 1
+          if (MenuOpen) { "Right click opened a menu"; exit 1 }
+          [void][Native.User]::SetCursorPos($area.Right - 17, $middle)
+          Start-Sleep 1
+          Capture hover
+          Click ($area.Right - 17) $middle 2 4
+          Start-Sleep -Milliseconds 200
+          Capture refresh
           Start-Sleep 2
+          $main = [Native.User]::FindWindowW("PulsiumWindow", "Pulsium")
+          New-Item HKCU:\Software\Pulsium -Force | Out-Null
+          Set-ItemProperty HKCU:\Software\Pulsium RightClickMenu 1 -Type DWord -Force
+          [void][Native.User]::PostMessageW($main, 0x800B, [IntPtr]::Zero, [IntPtr]::Zero)
+          Start-Sleep 1
+          Click ($area.Left + 30) $middle 8 16
+          Start-Sleep 1
           Capture menu
-          [void][Native.User]::PostMessageW([Native.User]::FindWindowW("PulsiumWindow", "Pulsium"), 0x001F, [IntPtr]::Zero, [IntPtr]::Zero)
+          if (-not (MenuOpen)) { "Right click menu did not open"; exit 1 }
+          [void][Native.User]::PostMessageW($main, 0x001F, [IntPtr]::Zero, [IntPtr]::Zero)
+          "Clicks behave as expected"
           Start-Sleep 1
           1..6 | ForEach-Object { Start-Process notepad }
           Start-Sleep 2

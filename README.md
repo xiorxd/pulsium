@@ -7,7 +7,7 @@ Pulsium; kablosuz fare, klavye, kulaklık ve oyun kolunun pil seviyesini ve bağ
 ![Görev çubuğundaki gösterge](docs/taskbar.png)
 
 - Her cihazın simgesi ve pil yüzdesi doğrudan görev çubuğunda durur.
-- Tıklayınca tüm cihazların listesi ve ayarlar açılır.
+- Yanındaki yenileme düğmesiyle değerler tek tıkla güncellenir.
 - Biçimi, boyutu, renkleri, cihaz sırası ve adları özelleştirilebilir.
 - Pil azaldığında bir kez bildirim gönderir.
 - Tek bir küçük `.exe` dosyasıdır. Kurulum, yönetici yetkisi ve ek çalışma zamanı gerektirmez.
@@ -114,7 +114,7 @@ Simgeyi `^` menüsünden görev çubuğuna sürüklemek de yeterlidir.
 
 ### 5. Windows ile başlatın
 
-Göstergeye tıklayıp **Windows ile başlat** seçeneğini işaretleyin.
+`pulsium.exe` dosyasını yeniden açın, gelen pencerede **Genel** bölümünden **Windows ile başlat** seçeneğini açın.
 
 ## Kullanım
 
@@ -129,6 +129,8 @@ Her cihaz, türünü belirten bir simge (fare, klavye, kulaklık, oyun kolu) ve 
 | Yeşil ve şimşek | Şarj oluyor |
 | Soluk | Uykuda veya kapalı; yanındaki yüzde bilinen son değerdir |
 | `–` | Pil bilgisi yok |
+
+En sağdaki **yenileme düğmesi** cihazları hemen yeniden okur; okuma sürerken soluklaşır. Düğmeyi **İçerik** bölümünden gizleyebilirsiniz.
 
 En fazla sekiz cihaz gösterilir. Bağlı olmayan Bluetooth cihazları yalnızca menüde listelenir. Göstergeyi menüdeki **Görev çubuğunda göster** seçeneğiyle kapatabilirsiniz. Windows 10'da pencere düğmeleri göstergeye yer açacak şekilde daraltılır; Windows 11'de görev çubuğu tamamen dolarsa gösterge son düğmelerin üzerine gelebilir.
 
@@ -146,7 +148,11 @@ Simge normalde bağlı cihazlar arasında **pili en düşük olanı** gösterir.
 
 ### Menü
 
-Göstergeye veya simgeye tıklayın:
+Göstergeye tıklamak hiçbir şey açmaz; yalnızca sağındaki yenileme düğmesi çalışır. Menü iki yoldan açılır:
+
+- `^` menüsündeki Pulsium simgesine tıklayın.
+- Özelleştirme penceresinde **Genel > Çubuğa sağ tıklayınca menüyü aç** seçeneğini açtıysanız göstergeye sağ tıklayın.
+
 
 ```text
   ATK F1 Ultimate         %85
@@ -202,10 +208,10 @@ Her değişiklik üstteki önizlemede ve görev çubuğunda anında görünür, 
 | Bölüm | Neler değişir |
 | --- | --- |
 | Görünüm | Biçim (yüzde, pil, halka, yalnız yazı, yalnız simge), simge ve yazı boyutu, yazı kalınlığı, cihazlar arası boşluk, saate uzaklık, arka plan ile yoğunluğu ve köşeleri |
-| İçerik | Cihaz adları, adın yeri ve uzunluğu, yüzde işareti, şarj işareti, ayırıcı çizgiler, uykudaki cihazların gizlenmesi veya soluklaştırılması |
+| İçerik | Cihaz adları, adın yeri ve uzunluğu, yüzde işareti, şarj işareti, ayırıcı çizgiler, yenileme düğmesi, uykudaki cihazların gizlenmesi veya soluklaştırılması |
 | Renkler | Sade veya pil seviyesine göre renk düzeni, rengin nereye uygulanacağı, altı ayrı renk, düşük ve orta pil sınırları |
 | Cihazlar | Cihazı gizleme, yeniden adlandırma, simgesini ve sırasını değiştirme. Adı boş bırakmak özgün adı geri getirir |
-| Genel | Otomatik başlatma, pil uyarıları, yenileme aralığı, dil, tanılama raporu, görünümü sıfırlama |
+| Genel | Otomatik başlatma, sağ tıklama menüsü, pil uyarıları, yenileme aralığı, dil, tanılama raporu, görünümü sıfırlama |
 
 ![Cihazlar bölümü](docs/devices.png)
 
@@ -232,6 +238,7 @@ Listede olmayan bir model "ATK Fare" gibi genel bir adla görünür; **Cihazlar*
 | Görev çubuğunda göster | Açık, kapalı | Açık |
 | Windows ile başlat | Açık, kapalı | Kapalı |
 | Şarj dolunca bildir | Açık, kapalı | Kapalı |
+| Çubuğa sağ tıklayınca menüyü aç | Açık, kapalı | Kapalı |
 | Dil | Otomatik, Türkçe, English | Otomatik |
 
 Ayarlar `HKEY_CURRENT_USER\Software\Pulsium` altında saklanır. Bilgisayara takılan alıcılar ve Bluetooth bağlantıları yenileme aralığını beklemeden, birkaç saniye içinde fark edilir. Alıcısı takılı bir cihazın açılıp kapanması ise bir sonraki yenilemede görünür. Razer cihazlara, bağlantıları etkilenmesin diye dakikada en fazla bir kez sorgu gönderilir.
@@ -257,6 +264,8 @@ Daha da az tüketim için yenileme aralığını 15 veya 30 dakika yapın.
 ## Sorun giderme
 
 **Gösterge görünmüyor.** `^` menüsündeki Pulsium simgesine tıklayıp **Görev çubuğunda göster** seçeneğinin işaretli olduğundan emin olun. Menüye ulaşamıyorsanız `pulsium.exe` dosyasını yeniden açın; özelleştirme penceresi gelir.
+
+**SmartScreen uyarısı çıkıyor.** Windows, dijital imzası veya yeterli indirme geçmişi olmayan her yeni programda bu uyarıyı gösterir; zararlı yazılım bulunduğu anlamına gelmez. Dosyayı yalnızca bu deponun Releases sayfasından indirin, [doğrulama kodunu](#3-çalıştırın) karşılaştırın, sonra **Ek bilgi > Yine de çalıştır** deyin. Programı kendiniz [derlerseniz](#kaynaktan-derleme) uyarı çıkmaz.
 
 **Cihazım listede yok.** Cihazın [desteklenenler](#desteklenen-cihazlar) arasında olduğundan emin olun, cihazı uyandırın ve "Şimdi yenile"ye tıklayın.
 

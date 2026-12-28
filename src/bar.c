@@ -10,6 +10,7 @@
 #define BATTERY_WIDTH 24
 #define BATTERY_HEIGHT 11
 #define RING_SIZE 24
+#define REFRESH_WIDTH 26
 #define NO_LEVEL (-1)
 
 typedef struct {
@@ -219,6 +220,12 @@ static Bar *open_bar(const DeviceList *devices, const Settings *settings, SIZE t
         else
             bar->size.cx += bar->items[i].width + separate + (i ? gap : 0);
     }
+    if (settings->refresh_button) {
+        if (bar->vertical)
+            bar->size.cy += MulDiv(REFRESH_WIDTH, bar->icon_scale, 96);
+        else
+            bar->size.cx += MulDiv(REFRESH_WIDTH, bar->icon_scale, 96);
+    }
     return bar;
 }
 
@@ -337,11 +344,47 @@ SIZE bar_measure(const DeviceList *devices, const Settings *settings, SIZE taskb
     return size;
 }
 
+RECT bar_refresh_area(const Settings *settings, SIZE bar, BOOL vertical, UINT dpi)
+{
+    int extent = MulDiv(REFRESH_WIDTH, dpi * settings->icon_size / 100, 96);
+    int edge = vertical ? 0 : MulDiv(EDGE_GAP, dpi, 96) / 2;
+    RECT area = {0, 0, 0, 0};
+
+    if (!settings->refresh_button)
+        return area;
+    if (settings->background == BACKGROUND_SHARED && !vertical)
+        edge += MulDiv(PILL_PADDING, dpi, 96);
+    if (vertical)
+        SetRect(&area, 0, bar.cy - extent, bar.cx, bar.cy);
+    else
+        SetRect(&area, bar.cx - edge - extent, 0, bar.cx - edge, bar.cy);
+    return area;
+}
+
+static void draw_refresh(Canvas *canvas, const Bar *bar, POINT origin, RefreshState state)
+{
+    const Settings *settings = bar->settings;
+    RECT area = bar_refresh_area(settings, bar->size, bar->vertical, bar->dpi);
+    DWORD color = resolve_color(settings, &settings->color_text);
+    int size = MulDiv(REFRESH_WIDTH, bar->icon_scale, 96);
+    HFONT font = make_font(MulDiv(12, bar->icon_scale, 96), FW_NORMAL, L"Segoe MDL2 Assets");
+
+    OffsetRect(&area, origin.x, origin.y);
+    if (state == REFRESH_HOVERED) {
+        Box box = {(float)(area.left + area.right - size) / 2, (float)(area.top + area.bottom - size) / 2,
+                   (float)size, (float)size};
+        paint_box(canvas, box, (float)MulDiv(5, bar->dpi, 96), color, 40);
+    }
+    paint_text(canvas, font, L"\xE72C", area, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP, color,
+               state == REFRESH_BUSY ? 80 : state == REFRESH_HOVERED ? 255 : 190);
+    DeleteObject(font);
+}
+
 void bar_draw(Canvas *canvas, POINT origin, const DeviceList *devices, const Settings *settings,
-              SIZE taskbar, UINT dpi)
+              SIZE taskbar, UINT dpi, RefreshState refresh)
 {
     Bar *bar = open_bar(devices, settings, taskbar, dpi);
-    int edge, gap, margin, inner, x, y;
+    int edge, gap, margin, inner, x, y, refresh_extent;
 
     if (!bar)
         return;
@@ -349,6 +392,7 @@ void bar_draw(Canvas *canvas, POINT origin, const DeviceList *devices, const Set
     gap = MulDiv((int)settings->spacing, dpi, 96);
     margin = MulDiv(PILL_MARGIN, dpi, 96);
     inner = padding(bar);
+    refresh_extent = settings->refresh_button ? MulDiv(REFRESH_WIDTH, bar->icon_scale, 96) : 0;
     x = origin.x + edge;
     y = origin.y;
 
@@ -361,7 +405,7 @@ void bar_draw(Canvas *canvas, POINT origin, const DeviceList *devices, const Set
     }
     for (int i = 0; i < bar->count; i++) {
         const Item *item = &bar->items[i];
-        int height = bar->vertical ? bar->size.cy / bar->count : bar->size.cy;
+        int height = bar->vertical ? (bar->size.cy - refresh_extent) / bar->count : bar->size.cy;
         RECT area = {x, y, x + item->width, y + height};
 
         if (bar->vertical) {
@@ -386,5 +430,7 @@ void bar_draw(Canvas *canvas, POINT origin, const DeviceList *devices, const Set
         else
             x += item->width + gap;
     }
+    if (settings->refresh_button)
+        draw_refresh(canvas, bar, origin, refresh);
     close_bar(bar);
 }

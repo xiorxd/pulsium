@@ -19,8 +19,9 @@
 
 #define DEVICE_SETTLE_MS 2000
 #define DEVICE_FOLLOWUP_MS 12000
+#define BUSY_FEEDBACK_MS 700
 
-enum { TIMER_PERIODIC = 1, TIMER_SETTLE, TIMER_FOLLOWUP };
+enum { TIMER_PERIODIC = 1, TIMER_SETTLE, TIMER_FOLLOWUP, TIMER_BUSY };
 
 enum {
     CMD_REFRESH = 1,
@@ -216,6 +217,14 @@ static void keep_last_levels(DeviceList *list)
     }
 }
 
+static void refresh_now(void)
+{
+    retry_silent_receivers();
+    widget_set_busy(TRUE);
+    SetTimer(window, TIMER_BUSY, BUSY_FEEDBACK_MS, NULL);
+    start_scan();
+}
+
 static void finish_scan(DeviceList *list)
 {
     scanning = FALSE;
@@ -348,7 +357,7 @@ static void run_command(UINT command, const DeviceList *shown)
     } else if (command == CMD_AUTOMATIC) {
         pin_device(L"");
     } else if (command == CMD_REFRESH) {
-        start_scan();
+        refresh_now();
     } else if (command == CMD_AUTOSTART) {
         set_autostart(!autostart_enabled());
     } else if (command == CMD_WIDGET) {
@@ -414,6 +423,10 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
         return 0;
     case WM_WIDGET: {
         POINT point;
+        if (wparam == WIDGET_REFRESH) {
+            refresh_now();
+            return 0;
+        }
         GetCursorPos(&point);
         show_menu(point.x, point.y);
         return 0;
@@ -440,6 +453,13 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
         finish_scan((DeviceList *)lparam);
         return 0;
     case WM_TIMER:
+        if (wparam == TIMER_BUSY) {
+            if (!scanning) {
+                KillTimer(hwnd, TIMER_BUSY);
+                widget_set_busy(FALSE);
+            }
+            return 0;
+        }
         if (wparam != TIMER_PERIODIC)
             KillTimer(hwnd, wparam);
         open_radio();

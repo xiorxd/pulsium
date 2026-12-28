@@ -9,6 +9,10 @@ static HWND widget, notify_target;
 static UINT notify_message;
 static HWINEVENTHOOK location_hook;
 static SIZE widget_size;
+static const DeviceList *shown_devices;
+static const Settings *shown_settings;
+static RECT refresh_area;
+static RefreshState refresh_state;
 static int widget_offset;
 static POINT widget_position;
 static HWND taskbar, tray, tasks;
@@ -53,7 +57,8 @@ static void draw(const DeviceList *devices, const Settings *preferred)
     if (!canvas_create(&canvas, widget_size.cx, widget_size.cy))
         return;
     canvas_clear(&canvas, 0, 1);
-    bar_draw(&canvas, origin, devices, settings, size, dpi);
+    refresh_area = bar_refresh_area(settings, widget_size, size.cy > size.cx, dpi);
+    bar_draw(&canvas, origin, devices, settings, size, dpi, refresh_state);
     GdiFlush();
     UpdateLayeredWindow(widget, NULL, NULL, &widget_size, canvas.dc, &origin, 0, &blend, ULW_ALPHA);
     canvas_destroy(&canvas);
@@ -139,17 +144,55 @@ static void CALLBACK on_location_change(HWINEVENTHOOK hook, DWORD event, HWND hw
         place(FALSE);
 }
 
+static void set_refresh_state(RefreshState state)
+{
+    if (refresh_state == state)
+        return;
+    refresh_state = state;
+    if (widget && IsWindow(taskbar))
+        draw(shown_devices, shown_settings);
+}
+
+static BOOL over_refresh(void)
+{
+    POINT point;
+
+    GetCursorPos(&point);
+    ScreenToClient(widget, &point);
+    return PtInRect(&refresh_area, point);
+}
+
+static void track_pointer(void)
+{
+    TRACKMOUSEEVENT track = {sizeof track, TME_LEAVE, widget, 0};
+
+    TrackMouseEvent(&track);
+    if (refresh_state != REFRESH_BUSY)
+        set_refresh_state(over_refresh() ? REFRESH_HOVERED : REFRESH_IDLE);
+}
+
 static LRESULT CALLBACK widget_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
 {
     switch (message) {
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
+    case WM_MOUSEMOVE:
+        track_pointer();
+        return 0;
+    case WM_MOUSELEAVE:
+        if (refresh_state != REFRESH_BUSY)
+            set_refresh_state(REFRESH_IDLE);
+        return 0;
     case WM_LBUTTONUP:
+        if (over_refresh())
+            PostMessageW(notify_target, notify_message, WIDGET_REFRESH, 0);
+        return 0;
     case WM_RBUTTONUP:
-        PostMessageW(notify_target, notify_message, 0, 0);
+        if (shown_settings->right_click_menu)
+            PostMessageW(notify_target, notify_message, WIDGET_MENU, 0);
         return 0;
     case WM_SETCURSOR:
-        SetCursor(LoadCursorW(NULL, (LPCWSTR)IDC_ARROW));
+        SetCursor(LoadCursorW(NULL, over_refresh() ? (LPCWSTR)IDC_HAND : (LPCWSTR)IDC_ARROW));
         return TRUE;
     case WM_NCDESTROY:
         if (location_hook)
@@ -193,6 +236,11 @@ static BOOL create_widget(void)
     return TRUE;
 }
 
+void widget_set_busy(BOOL busy)
+{
+    set_refresh_state(busy ? REFRESH_BUSY : widget && over_refresh() ? REFRESH_HOVERED : REFRESH_IDLE);
+}
+
 void widget_update(HWND owner, UINT click_message, const DeviceList *devices,
                    const Settings *settings)
 {
@@ -205,6 +253,8 @@ void widget_update(HWND owner, UINT click_message, const DeviceList *devices,
     }
     notify_target = owner;
     notify_message = click_message;
+    shown_devices = devices;
+    shown_settings = settings;
     if (widget && !IsWindow(taskbar))
         DestroyWindow(widget);
     if (!widget && !create_widget())

@@ -85,6 +85,7 @@ static const Row rows[] = {
     {PAGE_CONTENT, ROW_CHOICE, TEXT_CHARGE_MARK, AT(charge_mark), 3,
      {TEXT_MARK_BOLT, TEXT_MARK_PLUS, TEXT_NONE}, {MARK_BOLT, MARK_PLUS, MARK_NONE}, NULL},
     {PAGE_CONTENT, ROW_TOGGLE, TEXT_SEPARATORS, AT(separators), 0, {0}, {0}, NULL},
+    {PAGE_CONTENT, ROW_TOGGLE, TEXT_REFRESH_BUTTON, AT(refresh_button), 0, {0}, {0}, NULL},
     {PAGE_CONTENT, ROW_TOGGLE, TEXT_HIDE_ASLEEP, AT(hide_asleep), 0, {0}, {0}, NULL},
     {PAGE_CONTENT, ROW_SLIDER, TEXT_ASLEEP_OPACITY, AT(asleep_opacity), 0, {0}, {0}, L"%"},
 
@@ -107,6 +108,7 @@ static const Row rows[] = {
     {PAGE_GENERAL, ROW_TOGGLE, TEXT_ALERT_FULL, AT(alert_full), 0, {0}, {0}, NULL},
     {PAGE_GENERAL, ROW_CHOICE, TEXT_INTERVAL, AT(interval_minutes), 4,
      {TEXT_COUNT, TEXT_COUNT, TEXT_COUNT, TEXT_COUNT}, {1, 5, 15, 30}, L"min"},
+    {PAGE_GENERAL, ROW_TOGGLE, TEXT_RIGHT_CLICK_MENU, AT(right_click_menu), 0, {0}, {0}, NULL},
     {PAGE_GENERAL, ROW_CHOICE, TEXT_LANGUAGE, AT(language), 3,
      {TEXT_LANGUAGE_AUTOMATIC, TEXT_LANGUAGE_TURKISH, TEXT_LANGUAGE_ENGLISH}, {0, 1, 2}, NULL},
     {PAGE_GENERAL, ROW_REPORT, TEXT_REPORT, 0, 0, {0}, {0}, NULL},
@@ -604,7 +606,7 @@ static void paint_preview(Canvas *canvas)
         size = bar_measure(list, &shown, taskbar, dpi);
         origin.x = taskbar.cx - px(154) - size.cx - px((int)shown.offset);
         origin.y = area.bottom - area.top - taskbar.cy;
-        bar_draw(&bar, origin, list, &shown, taskbar, dpi);
+        bar_draw(&bar, origin, list, &shown, taskbar, dpi, REFRESH_IDLE);
     }
     for (int y = 0; y < bar.height; y++) {
         for (int x = 0; x < bar.width; x++) {

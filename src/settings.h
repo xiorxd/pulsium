@@ -18,6 +18,7 @@ typedef struct {
     DWORD alert_percent;
     DWORD alert_full;
     DWORD language;
+    DWORD right_click_menu;
 
     DWORD show_widget;
     DWORD style;
@@ -36,6 +37,7 @@ typedef struct {
     DWORD percent_sign;
     DWORD charge_mark;
     DWORD separators;
+    DWORD refresh_button;
     DWORD hide_asleep;
     DWORD asleep_opacity;
 

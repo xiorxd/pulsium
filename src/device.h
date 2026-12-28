@@ -37,6 +37,7 @@ typedef struct {
 } DeviceList;
 
 void scan_devices(DeviceList *list);
+void retry_silent_receivers(void);
 void scan_bluetooth(DeviceList *list);
 void scan_xinput(DeviceList *list);
 
