@@ -42,6 +42,8 @@ void scan_xinput(DeviceList *list)
         device = add_device(list, id, name);
         if (!device)
             break;
+        device->kind = KIND_GAMEPAD;
+        device->has_receiver = TRUE;
         device->connected = TRUE;
         if (info.BatteryType != BATTERY_TYPE_UNKNOWN && info.BatteryLevel <= BATTERY_LEVEL_FULL) {
             device->battery = percents[info.BatteryLevel];

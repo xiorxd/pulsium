@@ -3,6 +3,8 @@
 
 #include "device.h"
 
+#define STATUS_CHARS 64
+
 typedef enum {
     TEXT_CONTROLLER,
     TEXT_PERCENT,
@@ -20,11 +22,18 @@ typedef enum {
     TEXT_AUTOSTART,
     TEXT_EXIT,
     TEXT_LOW_BATTERY,
+    TEXT_MOUSE,
+    TEXT_KEYBOARD,
+    TEXT_HEADSET,
+    TEXT_ASLEEP,
+    TEXT_LAST_KNOWN,
+    TEXT_WIDGET,
+    TEXT_REPORT,
     TEXT_COUNT
 } TextId;
 
 const wchar_t *text(TextId id);
 void format_percent(int percent, wchar_t out[16]);
-void format_status(const Device *device, wchar_t out[48]);
+void format_status(const Device *device, wchar_t out[STATUS_CHARS]);
 
 #endif

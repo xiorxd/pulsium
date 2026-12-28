@@ -17,6 +17,13 @@ static const wchar_t *const strings[TEXT_COUNT][2] = {
     [TEXT_AUTOSTART] = {L"Start with Windows", L"Windows ile başlat"},
     [TEXT_EXIT] = {L"Exit", L"Çıkış"},
     [TEXT_LOW_BATTERY] = {L"Low battery", L"Pil azaldı"},
+    [TEXT_MOUSE] = {L"Mouse", L"Fare"},
+    [TEXT_KEYBOARD] = {L"Keyboard", L"Klavye"},
+    [TEXT_HEADSET] = {L"Headset", L"Kulaklık"},
+    [TEXT_ASLEEP] = {L"Asleep or off", L"Uykuda veya kapalı"},
+    [TEXT_LAST_KNOWN] = {L"%s (last %s)", L"%s (son %s)"},
+    [TEXT_WIDGET] = {L"Show on taskbar", L"Görev çubuğunda göster"},
+    [TEXT_REPORT] = {L"Diagnostic report", L"Tanılama raporu"},
 };
 
 const wchar_t *text(TextId id)
@@ -29,12 +36,18 @@ void format_percent(int percent, wchar_t out[16])
     wsprintfW(out, text(TEXT_PERCENT), percent);
 }
 
-void format_status(const Device *device, wchar_t out[48])
+void format_status(const Device *device, wchar_t out[STATUS_CHARS])
 {
     wchar_t percent[16];
 
     if (!device->connected) {
-        lstrcpyW(out, text(TEXT_DISCONNECTED));
+        const wchar_t *state = text(device->has_receiver ? TEXT_ASLEEP : TEXT_DISCONNECTED);
+        if (device->battery == BATTERY_UNKNOWN) {
+            lstrcpyW(out, state);
+        } else {
+            format_percent(device->battery, percent);
+            wsprintfW(out, text(TEXT_LAST_KNOWN), state, percent);
+        }
     } else if (device->battery == BATTERY_UNKNOWN) {
         lstrcpyW(out, text(device->charging ? TEXT_CHARGING : TEXT_CONNECTED));
     } else {

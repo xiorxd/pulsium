@@ -29,6 +29,7 @@ typedef enum {
 typedef struct {
     bool ready;
     char name[64];
+    uint8_t type;
     uint16_t battery_feature;
     uint8_t battery_index;
 } HidppProfile;

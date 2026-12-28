@@ -10,6 +10,9 @@ DEFINE_DEVPROPKEY(KEY_BLUETOOTH_BATTERY, 0x104EA319, 0x6EE2, 0x4701,
 DEFINE_DEVPROPKEY(KEY_IS_CONNECTED, 0x83DA6326, 0x97A6, 0x4088,
                   0x94, 0x53, 0xA1, 0x92, 0x3F, 0x57, 0x3B, 0x29, 15);
 
+DEFINE_DEVPROPKEY(KEY_CLASS_OF_DEVICE, 0x2BD67D8B, 0x8BEB, 0x48D5,
+                  0x87, 0xE0, 0x6C, 0xDA, 0x34, 0x28, 0x04, 0x0A, 10);
+
 static BOOL read_property(DEVINST node, const DEVPROPKEY *key, DEVPROPTYPE expected,
                           void *buffer, ULONG size)
 {
@@ -52,6 +55,31 @@ static Device *find_device(DeviceList *list, const wchar_t *id)
     return NULL;
 }
 
+static DeviceKind kind_of(DEVINST node, const wchar_t *name)
+{
+    UINT32 device_class;
+
+    if (wcsstr(name, L"Xbox") || wcsstr(name, L"Controller"))
+        return KIND_GAMEPAD;
+    if (read_property(node, &KEY_CLASS_OF_DEVICE, DEVPROP_TYPE_UINT32, &device_class,
+                      sizeof device_class)) {
+        UINT32 major = device_class >> 8 & 0x1F;
+        if (major == 4)
+            return KIND_HEADSET;
+        if (major == 5 && (device_class & 0x40))
+            return KIND_KEYBOARD;
+        if (major == 5 && (device_class & 0x80))
+            return KIND_MOUSE;
+        if (major == 5)
+            return KIND_GAMEPAD;
+    }
+    if (wcsstr(name, L"Mouse"))
+        return KIND_MOUSE;
+    if (wcsstr(name, L"Keyboard"))
+        return KIND_KEYBOARD;
+    return KIND_OTHER;
+}
+
 static void visit_node(DeviceList *list, const wchar_t *instance, BOOL root_pass)
 {
     const wchar_t *suffix = wcschr(instance, L'\\');
@@ -75,6 +103,8 @@ static void visit_node(DeviceList *list, const wchar_t *instance, BOOL root_pass
                                name, sizeof name) || !name[0])
                 return;
             device = add_device(list, id, name);
+            if (device)
+                device->kind = kind_of(node, name);
         }
         if (device && read_property(node, &KEY_IS_CONNECTED, DEVPROP_TYPE_BOOLEAN,
                                     &connected, sizeof connected) && connected)

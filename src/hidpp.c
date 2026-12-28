@@ -82,7 +82,8 @@ static uint8_t find_feature(const HidppTransport *t, uint8_t device, uint16_t fe
     return request(t, device, FEATURE_ROOT, 0, params, reply) == REPLY_OK ? reply[0] : 0;
 }
 
-static void load_name(const HidppTransport *t, uint8_t device, char *name, int capacity)
+static void load_identity(const HidppTransport *t, uint8_t device, char *name, int capacity,
+                          uint8_t *type)
 {
     uint8_t params[3] = {0};
     uint8_t reply[16];
@@ -103,6 +104,9 @@ static void load_name(const HidppTransport *t, uint8_t device, char *name, int c
         position += chunk;
     }
     name[position] = '\0';
+
+    params[0] = 0;
+    *type = request(t, device, index, 2, params, reply) == REPLY_OK ? reply[0] : 0xFF;
 }
 
 bool hidpp_load_profile(const HidppTransport *t, uint8_t device, HidppProfile *profile)
@@ -112,7 +116,7 @@ bool hidpp_load_profile(const HidppTransport *t, uint8_t device, HidppProfile *p
     };
 
     memset(profile, 0, sizeof *profile);
-    load_name(t, device, profile->name, sizeof profile->name);
+    load_identity(t, device, profile->name, sizeof profile->name, &profile->type);
 
     for (unsigned i = 0; i < sizeof features / sizeof *features; i++) {
         uint8_t index = find_feature(t, device, features[i]);

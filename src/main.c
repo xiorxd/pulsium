@@ -1,7 +1,9 @@
 #include "device.h"
 #include "icon.h"
+#include "report.h"
 #include "settings.h"
 #include "text.h"
+#include "widget.h"
 
 #include <windowsx.h>
 #include <shellapi.h>
@@ -12,6 +14,7 @@
 
 #define WM_TRAY (WM_APP + 1)
 #define WM_SCAN_DONE (WM_APP + 2)
+#define WM_WIDGET (WM_APP + 3)
 
 #define DEVICE_SETTLE_MS 2000
 #define DEVICE_FOLLOWUP_MS 12000
@@ -22,6 +25,8 @@ enum {
     CMD_REFRESH = 1,
     CMD_AUTOMATIC,
     CMD_AUTOSTART,
+    CMD_WIDGET,
+    CMD_REPORT,
     CMD_EXIT,
     CMD_ALERT = 100,
     CMD_INTERVAL = 200,
@@ -72,7 +77,7 @@ static void build_tooltip(wchar_t *tip, int capacity)
     for (int pass = 1; pass >= 0; pass--) {
         for (int i = 0; i < devices.count; i++) {
             const Device *device = &devices.items[i];
-            wchar_t status[48], line[NAME_CHARS + 64];
+            wchar_t status[STATUS_CHARS], line[NAME_CHARS + 64];
             int length;
 
             if (device->connected != pass)
@@ -114,6 +119,12 @@ static void update_tray(DWORD action)
         DestroyIcon(previous);
 }
 
+static void update_display(void)
+{
+    update_tray(NIM_MODIFY);
+    widget_update(settings.show_widget ? window : NULL, WM_WIDGET, &devices);
+}
+
 static void show_alert(const Device *device)
 {
     NOTIFYICONDATAW data = {
@@ -123,7 +134,7 @@ static void show_alert(const Device *device)
         .uFlags = NIF_INFO,
         .dwInfoFlags = NIIF_WARNING | NIIF_RESPECT_QUIET_TIME,
     };
-    wchar_t status[48];
+    wchar_t status[STATUS_CHARS];
 
     format_status(device, status);
     lstrcpynW(data.szInfoTitle, text(TEXT_LOW_BATTERY), ARRAYSIZE(data.szInfoTitle));
@@ -177,14 +188,25 @@ static void start_scan(void)
     scanning = TRUE;
 }
 
+static void keep_last_levels(DeviceList *list)
+{
+    for (int i = 0; i < list->count; i++) {
+        Device *device = &list->items[i];
+        const Device *previous = find_by_id(&devices, device->id);
+        if (!device->connected && device->battery == BATTERY_UNKNOWN && previous)
+            device->battery = previous->battery;
+    }
+}
+
 static void finish_scan(DeviceList *list)
 {
     scanning = FALSE;
     if (list) {
+        keep_last_levels(list);
         devices = *list;
         HeapFree(GetProcessHeap(), 0, list);
         scanned = TRUE;
-        update_tray(NIM_MODIFY);
+        update_display();
         check_alerts();
     }
     if (rescan) {
@@ -249,7 +271,7 @@ static void on_device_change(WPARAM event, const DEV_BROADCAST_HDR *header)
 
 static void append_device(HMENU menu, const Device *device, int index)
 {
-    wchar_t status[48], label[NAME_CHARS * 2 + 64];
+    wchar_t status[STATUS_CHARS], label[NAME_CHARS * 2 + 64];
     int used = 0;
 
     for (const wchar_t *c = device->name; *c; c++) {
@@ -308,6 +330,12 @@ static void run_command(UINT command, const DeviceList *shown)
         start_scan();
     } else if (command == CMD_AUTOSTART) {
         set_autostart(!autostart_enabled());
+    } else if (command == CMD_WIDGET) {
+        settings.show_widget = !settings.show_widget;
+        save_settings(&settings);
+        update_display();
+    } else if (command == CMD_REPORT) {
+        open_report();
     } else if (command == CMD_EXIT) {
         DestroyWindow(window);
     }
@@ -337,8 +365,10 @@ static void show_menu(int x, int y)
                    settings.alert_percent);
     append_choices(menu, TEXT_INTERVAL, CMD_INTERVAL, interval_choices, ARRAYSIZE(interval_choices),
                    settings.interval_minutes);
+    AppendMenuW(menu, settings.show_widget ? MF_CHECKED : MF_STRING, CMD_WIDGET, text(TEXT_WIDGET));
     AppendMenuW(menu, autostart_enabled() ? MF_CHECKED : MF_STRING, CMD_AUTOSTART, text(TEXT_AUTOSTART));
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, CMD_REPORT, text(TEXT_REPORT));
     AppendMenuW(menu, MF_STRING, CMD_EXIT, text(TEXT_EXIT));
 
     SetForegroundWindow(window);
@@ -358,6 +388,17 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
             LOWORD(lparam) == NIN_KEYSELECT)
             show_menu(GET_X_LPARAM(wparam), GET_Y_LPARAM(wparam));
         return 0;
+    case WM_WIDGET: {
+        POINT point;
+        GetCursorPos(&point);
+        show_menu(point.x, point.y);
+        return 0;
+    }
+    case WM_SETTINGCHANGE:
+    case WM_DISPLAYCHANGE:
+        if (scanned)
+            update_display();
+        break;
     case WM_SCAN_DONE:
         finish_scan((DeviceList *)lparam);
         return 0;
@@ -378,42 +419,17 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
         NOTIFYICONDATAW data = {.cbSize = sizeof data, .hWnd = hwnd, .uID = 1};
         Shell_NotifyIconW(NIM_DELETE, &data);
         close_radio();
+        widget_update(NULL, 0, NULL);
         PostQuitMessage(0);
         return 0;
     }
     }
     if (taskbar_created && message == taskbar_created) {
         update_tray(NIM_ADD);
+        update_display();
         return 0;
     }
     return DefWindowProcW(hwnd, message, wparam, lparam);
-}
-
-static void write_utf8(const wchar_t *line)
-{
-    char buffer[512];
-    DWORD written;
-    int length = WideCharToMultiByte(CP_UTF8, 0, line, -1, buffer, sizeof buffer, NULL, NULL);
-
-    if (length > 1)
-        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), buffer, (DWORD)length - 1, &written, NULL);
-}
-
-static void print_devices(void)
-{
-    static DeviceList list;
-
-    scan_devices(&list);
-    for (int i = 0; i < list.count; i++) {
-        wchar_t status[48], line[NAME_CHARS + 64];
-        format_status(&list.items[i], status);
-        wsprintfW(line, L"%s: %s\r\n", list.items[i].name, status);
-        write_utf8(line);
-    }
-    if (!list.count) {
-        write_utf8(text(TEXT_NO_DEVICES));
-        write_utf8(L"\r\n");
-    }
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int show)
@@ -427,8 +443,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
 
     (void)previous;
     (void)show;
-    if (!lstrcmpiW(arguments, L"--list")) {
-        print_devices();
+    if (!lstrcmpiW(arguments, L"--list") || !lstrcmpiW(arguments, L"--report")) {
+        write_report(GetStdHandle(STD_OUTPUT_HANDLE), !lstrcmpiW(arguments, L"--report"));
         return 0;
     }
 

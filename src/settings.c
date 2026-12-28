@@ -31,6 +31,7 @@ void load_settings(Settings *settings)
 
     settings->interval_minutes = read_number(L"IntervalMinutes", 5, 1, 1440);
     settings->alert_percent = read_number(L"AlertPercent", 20, 0, 100);
+    settings->show_widget = read_number(L"ShowOnTaskbar", 1, 0, 1);
     if (RegGetValueW(HKEY_CURRENT_USER, APP_KEY, L"PinnedDevice", RRF_RT_REG_SZ, NULL,
                      settings->pinned, &size))
         settings->pinned[0] = L'\0';
@@ -40,6 +41,7 @@ void save_settings(const Settings *settings)
 {
     write_number(L"IntervalMinutes", settings->interval_minutes);
     write_number(L"AlertPercent", settings->alert_percent);
+    write_number(L"ShowOnTaskbar", settings->show_widget);
     write_string(APP_KEY, L"PinnedDevice", settings->pinned);
 }
 

@@ -1,29 +1,14 @@
-#include "device.h"
+#include "hid.h"
 #include "hidpp.h"
 
-#include <initguid.h>
-#include <cfgmgr32.h>
-#include <hidclass.h>
-#include <hidsdi.h>
-#include <setupapi.h>
-
 #define LOGITECH_VENDOR 0x046D
-#define MAX_ENDPOINTS 8
 #define MAX_PROFILES 16
-#define WRITE_TIMEOUT_MS 300
 
 typedef struct {
-    HANDLE file;
-    OVERLAPPED io;
-    BOOL pending;
-    BYTE buffer[HIDPP_LONG_LEN];
-} Channel;
-
-typedef struct {
-    wchar_t id[ID_CHARS];
-    wchar_t short_path[MAX_PATH];
-    wchar_t long_path[MAX_PATH];
-} Endpoint;
+    HidPort ports[2];
+    HidPort *open[2];
+    int count;
+} Link;
 
 typedef struct {
     wchar_t id[ID_CHARS];
@@ -47,178 +32,42 @@ static HidppProfile *cached_profile(const wchar_t *id)
     return &entry->profile;
 }
 
-static BOOL open_channel(Channel *channel, const wchar_t *path)
-{
-    ZeroMemory(channel, sizeof *channel);
-    channel->file = INVALID_HANDLE_VALUE;
-    if (!path[0])
-        return FALSE;
-    channel->io.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
-    if (!channel->io.hEvent)
-        return FALSE;
-    channel->file = CreateFileW(path, GENERIC_READ | GENERIC_WRITE,
-                                FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
-                                OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
-    return channel->file != INVALID_HANDLE_VALUE;
-}
-
-static void close_channel(Channel *channel)
-{
-    DWORD bytes;
-
-    if (channel->pending) {
-        CancelIoEx(channel->file, &channel->io);
-        GetOverlappedResult(channel->file, &channel->io, &bytes, TRUE);
-    }
-    if (channel->file != INVALID_HANDLE_VALUE)
-        CloseHandle(channel->file);
-    if (channel->io.hEvent)
-        CloseHandle(channel->io.hEvent);
-}
-
-static BOOL start_read(Channel *channel)
-{
-    if (channel->pending)
-        return TRUE;
-    channel->pending = ReadFile(channel->file, channel->buffer, sizeof channel->buffer,
-                                NULL, &channel->io) || GetLastError() == ERROR_IO_PENDING;
-    return channel->pending;
-}
-
 static bool send_report(void *ctx, const uint8_t *report, int length)
 {
-    Channel *channels = ctx;
-    Channel *channel = &channels[length == HIDPP_LONG_LEN];
-    OVERLAPPED io = {0};
-    DWORD written = 0;
-    BOOL done;
+    Link *link = ctx;
 
-    for (int i = 0; i < 2; i++)
-        if (channels[i].file != INVALID_HANDLE_VALUE && !start_read(&channels[i]))
-            return false;
-
-    io.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
-    if (!io.hEvent)
-        return false;
-    done = WriteFile(channel->file, report, (DWORD)length, NULL, &io);
-    if (done || GetLastError() == ERROR_IO_PENDING) {
-        if (WaitForSingleObject(io.hEvent, WRITE_TIMEOUT_MS) != WAIT_OBJECT_0)
-            CancelIoEx(channel->file, &io);
-        done = GetOverlappedResult(channel->file, &io, &written, TRUE);
-    }
-    CloseHandle(io.hEvent);
-    return done && written;
+    return hid_write(&link->ports[length == HIDPP_LONG_LEN], report, length);
 }
 
 static int receive_report(void *ctx, uint8_t report[HIDPP_LONG_LEN], int *remaining_ms)
 {
-    Channel *channels = ctx;
-    Channel *waiting[2];
-    HANDLE events[2];
-    DWORD count = 0, bytes = 0, result;
-    ULONGLONG started = GetTickCount64();
+    Link *link = ctx;
+    BYTE buffer[HID_MAX_REPORT];
+    int length = hid_read(link->open, link->count, buffer, remaining_ms);
 
-    for (int i = 0; i < 2; i++) {
-        if (channels[i].file == INVALID_HANDLE_VALUE)
-            continue;
-        if (!start_read(&channels[i]))
-            return 0;
-        waiting[count] = &channels[i];
-        events[count++] = channels[i].io.hEvent;
-    }
-
-    result = WaitForMultipleObjects(count, events, FALSE, (DWORD)*remaining_ms);
-    *remaining_ms -= (int)(GetTickCount64() - started);
-    if (result >= WAIT_OBJECT_0 + count)
-        return 0;
-
-    waiting[result]->pending = FALSE;
-    if (!GetOverlappedResult(waiting[result]->file, &waiting[result]->io, &bytes, FALSE))
-        return 0;
-    CopyMemory(report, waiting[result]->buffer, bytes);
-    return (int)bytes;
+    CopyMemory(report, buffer, (SIZE_T)min(length, HIDPP_LONG_LEN));
+    return length;
 }
 
-static BOOL is_bluetooth_path(const wchar_t *path)
+static DeviceKind kind_of(uint8_t type)
 {
-    wchar_t lower[MAX_PATH];
-
-    lstrcpynW(lower, path, MAX_PATH);
-    CharLowerW(lower);
-    return wcsstr(lower, L"{00001812-") || wcsstr(lower, L"{00001124-");
-}
-
-static int report_kind(const wchar_t *path)
-{
-    HANDLE file = CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
-                              OPEN_EXISTING, 0, NULL);
-    HIDD_ATTRIBUTES attributes = {.Size = sizeof attributes};
-    PHIDP_PREPARSED_DATA data;
-    HIDP_CAPS caps;
-    int kind = 0;
-
-    if (file == INVALID_HANDLE_VALUE)
-        return 0;
-    if (HidD_GetAttributes(file, &attributes) && attributes.VendorID == LOGITECH_VENDOR &&
-        HidD_GetPreparsedData(file, &data)) {
-        if (HidP_GetCaps(data, &caps) == HIDP_STATUS_SUCCESS && caps.UsagePage >= 0xFF00 &&
-            caps.InputReportByteLength == caps.OutputReportByteLength &&
-            (caps.OutputReportByteLength == HIDPP_SHORT_LEN ||
-             caps.OutputReportByteLength == HIDPP_LONG_LEN))
-            kind = caps.OutputReportByteLength;
-        HidD_FreePreparsedData(data);
+    switch (type) {
+    case 0:
+    case 2:
+        return KIND_KEYBOARD;
+    case 3:
+    case 4:
+    case 5:
+        return KIND_MOUSE;
+    case 8:
+        return KIND_HEADSET;
+    default:
+        return KIND_OTHER;
     }
-    CloseHandle(file);
-    return kind;
-}
-
-static int find_endpoints(Endpoint endpoints[MAX_ENDPOINTS])
-{
-    union {
-        SP_DEVICE_INTERFACE_DETAIL_DATA_W data;
-        BYTE raw[sizeof(DWORD) + MAX_PATH * sizeof(wchar_t)];
-    } detail;
-    SP_DEVICE_INTERFACE_DATA item = {.cbSize = sizeof item};
-    SP_DEVINFO_DATA info = {.cbSize = sizeof info};
-    HDEVINFO set = SetupDiGetClassDevsW(&GUID_DEVINTERFACE_HID, NULL, NULL,
-                                        DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
-    int count = 0;
-
-    if (set == INVALID_HANDLE_VALUE)
-        return 0;
-
-    for (DWORD i = 0; SetupDiEnumDeviceInterfaces(set, NULL, &GUID_DEVINTERFACE_HID, i, &item); i++) {
-        wchar_t parent_id[ID_CHARS];
-        DEVINST parent;
-        int kind, slot;
-
-        detail.data.cbSize = sizeof detail.data;
-        if (!SetupDiGetDeviceInterfaceDetailW(set, &item, &detail.data, sizeof detail, NULL, &info) ||
-            is_bluetooth_path(detail.data.DevicePath))
-            continue;
-        kind = report_kind(detail.data.DevicePath);
-        if (!kind || CM_Get_Parent(&parent, info.DevInst, 0) != CR_SUCCESS ||
-            CM_Get_Device_IDW(parent, parent_id, ID_CHARS - 8, 0) != CR_SUCCESS)
-            continue;
-
-        for (slot = 0; slot < count; slot++)
-            if (!lstrcmpW(endpoints[slot].id, parent_id))
-                break;
-        if (slot == MAX_ENDPOINTS)
-            continue;
-        if (slot == count) {
-            ZeroMemory(&endpoints[count], sizeof endpoints[count]);
-            lstrcpynW(endpoints[count++].id, parent_id, ID_CHARS);
-        }
-        lstrcpynW(kind == HIDPP_SHORT_LEN ? endpoints[slot].short_path : endpoints[slot].long_path,
-                  detail.data.DevicePath, MAX_PATH);
-    }
-    SetupDiDestroyDeviceInfoList(set);
-    return count;
 }
 
 static void report_device(DeviceList *list, const HidppTransport *transport,
-                          const Endpoint *endpoint, uint8_t index, HidppPresence presence)
+                          const wchar_t *endpoint, uint8_t index, HidppPresence presence)
 {
     wchar_t id[ID_CHARS], name[NAME_CHARS];
     HidppProfile *profile;
@@ -228,7 +77,7 @@ static void report_device(DeviceList *list, const HidppTransport *transport,
     if (presence != HIDPP_ONLINE && presence != HIDPP_OFFLINE)
         return;
 
-    wsprintfW(id, L"%s#%u", endpoint->id, index);
+    wsprintfW(id, L"%s#%u", endpoint, index);
     profile = cached_profile(id);
     if (presence == HIDPP_ONLINE && !profile->ready)
         hidpp_load_profile(transport, index, profile);
@@ -243,6 +92,8 @@ static void report_device(DeviceList *list, const HidppTransport *transport,
     device = add_device(list, id, name);
     if (!device)
         return;
+    device->has_receiver = TRUE;
+    device->kind = profile->name[0] ? kind_of(profile->type) : KIND_OTHER;
     if (presence == HIDPP_OFFLINE) {
         profile->ready = false;
         return;
@@ -255,24 +106,44 @@ static void report_device(DeviceList *list, const HidppTransport *transport,
     }
 }
 
-static void scan_endpoint(DeviceList *list, const Endpoint *endpoint)
+static BOOL is_channel(const HidCollection *collection, int length)
 {
-    Channel channels[2];
-    BOOL has_short = open_channel(&channels[0], endpoint->short_path);
-    BOOL has_long = open_channel(&channels[1], endpoint->long_path);
-    HidppTransport transport = {channels, has_short, send_report, receive_report};
+    return collection->vendor_id == LOGITECH_VENDOR && collection->usage_page >= 0xFF00 &&
+           collection->input_length == length && collection->output_length == length;
+}
 
-    if (has_long) {
+static const HidCollection *find_short(const HidCollections *collections, const wchar_t *id)
+{
+    for (int i = 0; i < collections->count; i++)
+        if (is_channel(&collections->items[i], HIDPP_SHORT_LEN) &&
+            !lstrcmpW(collections->items[i].interface_id, id))
+            return &collections->items[i];
+    return NULL;
+}
+
+static void scan_endpoint(DeviceList *list, const HidCollection *long_channel,
+                          const HidCollection *short_channel)
+{
+    Link link = {.count = 0};
+    HidppTransport transport = {&link, false, send_report, receive_report};
+
+    for (int i = 0; i < 2; i++)
+        if (hid_open(&link.ports[i], i ? long_channel : short_channel))
+            link.open[link.count++] = &link.ports[i];
+    transport.use_short = link.ports[0].file != INVALID_HANDLE_VALUE;
+
+    if (link.ports[1].file != INVALID_HANDLE_VALUE) {
         HidppPresence presence = hidpp_ping(&transport, HIDPP_DIRECT);
         if (presence == HIDPP_RECEIVER) {
             for (uint8_t index = 1; index <= HIDPP_MAX_PAIRED; index++)
-                report_device(list, &transport, endpoint, index, hidpp_ping(&transport, index));
+                report_device(list, &transport, long_channel->interface_id, index,
+                              hidpp_ping(&transport, index));
         } else {
-            report_device(list, &transport, endpoint, HIDPP_DIRECT, presence);
+            report_device(list, &transport, long_channel->interface_id, HIDPP_DIRECT, presence);
         }
     }
-    close_channel(&channels[0]);
-    close_channel(&channels[1]);
+    hid_close(&link.ports[0]);
+    hid_close(&link.ports[1]);
 }
 
 static void drop_offline_duplicates(DeviceList *list, int first)
@@ -293,13 +164,14 @@ static void drop_offline_duplicates(DeviceList *list, int first)
     list->count = kept;
 }
 
-void scan_logitech(DeviceList *list)
+void scan_logitech(DeviceList *list, const HidCollections *collections)
 {
-    static Endpoint endpoints[MAX_ENDPOINTS];
     int first = list->count;
-    int count = find_endpoints(endpoints);
 
-    for (int i = 0; i < count; i++)
-        scan_endpoint(list, &endpoints[i]);
+    for (int i = 0; i < collections->count; i++) {
+        const HidCollection *collection = &collections->items[i];
+        if (is_channel(collection, HIDPP_LONG_LEN))
+            scan_endpoint(list, collection, find_short(collections, collection->interface_id));
+    }
     drop_offline_duplicates(list, first);
 }

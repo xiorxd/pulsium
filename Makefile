@@ -25,9 +25,16 @@ build:
 
 test: | build
 	$(CC_HOST) -std=c11 -Wall -Wextra -Werror -Isrc -o build/test_hidpp tests/test_hidpp.c src/hidpp.c
+	$(CC_HOST) -std=c11 -Wall -Wextra -Werror -Isrc -o build/test_vendor tests/test_vendor.c src/vendor.c
 	./build/test_hidpp
+	./build/test_vendor
+
+preview: build/preview.exe
+
+build/preview.exe: tests/preview.c $(filter-out build/scan.o,$(OBJECTS))
+	$(CC_WIN) $(CFLAGS) -Isrc $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 clean:
 	rm -rf build
 
-.PHONY: test clean
+.PHONY: test preview clean

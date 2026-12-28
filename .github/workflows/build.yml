@@ -15,11 +15,16 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
       - run: make test
       - run: make
+      - run: make preview
       - uses: actions/upload-artifact@v7
         with:
           name: pulsium
           path: build/pulsium.exe
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: preview
+          path: build/preview.exe
 
   smoke:
     needs: build
@@ -32,6 +37,8 @@ jobs:
         run: |
           $list = Start-Process .\pulsium.exe -ArgumentList '--list' -RedirectStandardOutput list.txt -Wait -PassThru
           Get-Content list.txt
+          Start-Process .\pulsium.exe -ArgumentList '--report' -RedirectStandardOutput report.txt -Wait
+          Get-Content report.txt
           if ($list.ExitCode -ne 0 -or (Get-Item list.txt).Length -eq 0) { exit 1 }
           $app = Start-Process .\pulsium.exe -PassThru
           Start-Sleep 15
@@ -46,9 +53,47 @@ jobs:
           "Idle CPU over 20 s: {0} ms" -f ($app.TotalProcessorTime.TotalMilliseconds - $before)
           Stop-Process -Id $app.Id
 
+  taskbar:
+    needs: build
+    runs-on: windows-2022
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: preview
+      - shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -Namespace Native -Name User -MemberDefinition '
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr p, IntPtr a, string c, string t);
+            [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);'
+          function Capture($name) {
+            $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+            [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+            $image.Save("$pwd\$name.png")
+          }
+          if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer }
+          Start-Sleep 5
+          Start-Process .\preview.exe
+          Start-Sleep 5
+          Capture taskbar
+          $bar = [Native.User]::FindWindowW("Shell_TrayWnd", $null)
+          $widget = [Native.User]::FindWindowExW($bar, [IntPtr]::Zero, "PulsiumTaskbarWidget", $null)
+          "Taskbar $bar, widget $widget"
+          [void][Native.User]::PostMessageW($widget, 0x0202, [IntPtr]::Zero, [IntPtr]::Zero)
+          Start-Sleep 2
+          Capture menu
+          if ($widget -eq [IntPtr]::Zero) { exit 1 }
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: "*.png"
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: smoke
+    needs: [smoke, taskbar]
     runs-on: ubuntu-latest
     permissions:
       contents: write

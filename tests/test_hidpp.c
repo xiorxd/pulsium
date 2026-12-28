@@ -60,6 +60,8 @@ static bool fake_send(void *ctx, const uint8_t *r, int length)
         reply[4] = feature == 0x0005 ? 3 : feature == fake->feature ? 6 : 0;
     } else if (r[2] == 3 && function == 0) {
         reply[4] = sizeof fake_name - 1;
+    } else if (r[2] == 3 && function == 2) {
+        reply[4] = 3;
     } else if (r[2] == 3) {
         strncpy((char *)reply + 4, fake_name + r[4], 16);
     } else if (r[2] == 6 && function == (fake->feature == 0x1004 ? 1 : 0)) {
@@ -105,6 +107,7 @@ static HidppBattery read(uint16_t feature, uint8_t a, uint8_t b, uint8_t c, bool
     CHECK(hidpp_ping(&transport, 1) == HIDPP_ONLINE);
     CHECK(hidpp_load_profile(&transport, 1, &profile));
     CHECK(!strcmp(profile.name, fake_name));
+    CHECK(profile.type == 3);
     CHECK(profile.battery_feature == feature);
     CHECK(hidpp_read_battery(&transport, 1, &profile, &battery));
     return battery;

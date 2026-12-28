@@ -1,4 +1,7 @@
 #include "device.h"
+#include "hid.h"
+
+static SRWLOCK scan_lock = SRWLOCK_INIT;
 
 Device *add_device(DeviceList *list, const wchar_t *id, const wchar_t *name)
 {
@@ -16,8 +19,17 @@ Device *add_device(DeviceList *list, const wchar_t *id, const wchar_t *name)
 
 void scan_devices(DeviceList *list)
 {
+    HidCollections *collections = HeapAlloc(GetProcessHeap(), 0, sizeof *collections);
+
+    AcquireSRWLockExclusive(&scan_lock);
     list->count = 0;
-    scan_logitech(list);
+    if (collections) {
+        hid_enumerate(collections);
+        scan_receivers(list, collections);
+        scan_logitech(list, collections);
+        HeapFree(GetProcessHeap(), 0, collections);
+    }
     scan_bluetooth(list);
     scan_xinput(list);
+    ReleaseSRWLockExclusive(&scan_lock);
 }

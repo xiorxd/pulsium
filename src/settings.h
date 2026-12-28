@@ -6,6 +6,7 @@
 typedef struct {
     DWORD interval_minutes;
     DWORD alert_percent;
+    DWORD show_widget;
     wchar_t pinned[ID_CHARS];
 } Settings;
 
