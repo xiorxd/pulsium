@@ -25,6 +25,7 @@ typedef enum {
     TEXT_MOUSE,
     TEXT_KEYBOARD,
     TEXT_HEADSET,
+    TEXT_GAMEPAD,
     TEXT_ASLEEP,
     TEXT_LAST_KNOWN,
     TEXT_WIDGET,

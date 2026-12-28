@@ -1,13 +1,18 @@
 #include "hid.h"
 
 #include <initguid.h>
+#include <devpropdef.h>
+#include <devpkey.h>
 #include <cfgmgr32.h>
 #include <hidclass.h>
 #include <hidsdi.h>
 #include <setupapi.h>
 
 #define WRITE_TIMEOUT_MS 300
+#define TRACED_BYTES 96
 #define VENDOR_USAGE_PAGES 0xFF00
+#define RAZER_VENDOR 0x1532
+#define RAZER_FEATURE_LENGTH 91
 
 static HidTrace trace_line;
 
@@ -18,24 +23,24 @@ void hid_set_trace(HidTrace trace)
 
 static void trace_report(const wchar_t *action, const BYTE *report, int length, BOOL success)
 {
-    wchar_t line[HID_MAX_REPORT * 3 + 32];
+    wchar_t line[TRACED_BYTES * 3 + 32];
     int used;
 
     if (!trace_line)
         return;
     used = wsprintfW(line, L"    %s%s", action, success ? L"" : L" (x)");
-    for (int i = 0; i < length && i < HID_MAX_REPORT; i++)
+    for (int i = 0; i < length && i < TRACED_BYTES; i++)
         used += wsprintfW(line + used, L" %02x", report[i]);
     trace_line(line);
 }
 
-static BOOL is_bluetooth_path(const wchar_t *path)
+static BOOL path_contains(const wchar_t *path, const wchar_t *part)
 {
     wchar_t lower[MAX_PATH];
 
     lstrcpynW(lower, path, MAX_PATH);
     CharLowerW(lower);
-    return wcsstr(lower, L"{00001812-") || wcsstr(lower, L"{00001124-");
+    return wcsstr(lower, part) != NULL;
 }
 
 static BYTE first_output_id(PHIDP_PREPARSED_DATA data, const HIDP_CAPS *caps)
@@ -58,6 +63,18 @@ static BYTE first_output_id(PHIDP_PREPARSED_DATA data, const HIDP_CAPS *caps)
     return 0;
 }
 
+static BOOL is_relevant(const HidCollection *item)
+{
+    BOOL pointer_or_keys = item->usage_page == 1 && (item->usage == 2 || item->usage == 6);
+    BOOL gamepad = item->usage_page == 1 && (item->usage == 4 || item->usage == 5);
+
+    if (item->bluetooth)
+        return gamepad;
+    if (item->vendor_id == RAZER_VENDOR && item->feature_length == RAZER_FEATURE_LENGTH)
+        return TRUE;
+    return !pointer_or_keys && item->usage_page != 0x0C && item->usage_page != 0x0D;
+}
+
 static BOOL describe(HidCollection *item)
 {
     HANDLE file = CreateFileW(item->path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
@@ -70,9 +87,7 @@ static BOOL describe(HidCollection *item)
     if (file == INVALID_HANDLE_VALUE)
         return FALSE;
     if (HidD_GetAttributes(file, &attributes) && HidD_GetPreparsedData(file, &data)) {
-        if (HidP_GetCaps(data, &caps) == HIDP_STATUS_SUCCESS &&
-            (caps.UsagePage >= VENDOR_USAGE_PAGES || (caps.UsagePage == 1 && caps.Usage == 0)) &&
-            (caps.OutputReportByteLength || caps.FeatureReportByteLength)) {
+        if (HidP_GetCaps(data, &caps) == HIDP_STATUS_SUCCESS) {
             item->vendor_id = attributes.VendorID;
             item->product_id = attributes.ProductID;
             item->usage_page = caps.UsagePage;
@@ -81,27 +96,45 @@ static BOOL describe(HidCollection *item)
             item->output_length = caps.OutputReportByteLength;
             item->feature_length = caps.FeatureReportByteLength;
             item->output_id = first_output_id(data, &caps);
-            usable = TRUE;
+            usable = is_relevant(item);
         }
         HidD_FreePreparsedData(data);
-    }
-    if (usable) {
-        wchar_t product[128] = L"";
-        HidD_GetProductString(file, product, sizeof product - sizeof *product);
-        lstrcpynW(item->product, product, NAME_CHARS);
     }
     CloseHandle(file);
     return usable;
 }
 
+void hid_read_product(HidCollection *collection)
+{
+    wchar_t product[128] = L"";
+    HANDLE file;
+
+    if (collection->product[0])
+        return;
+    file = CreateFileW(collection->path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                       OPEN_EXISTING, 0, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return;
+    HidD_GetProductString(file, product, sizeof product - sizeof *product);
+    lstrcpynW(collection->product, product, NAME_CHARS);
+    CloseHandle(file);
+}
+
 static BOOL locate(HidCollection *item, DEVINST node)
 {
+    DEVPROPTYPE type;
     DEVINST parent;
+    GUID container;
+    ULONG size = sizeof container;
 
     if (CM_Get_Parent(&parent, node, 0) != CR_SUCCESS ||
         CM_Get_Device_IDW(parent, item->interface_id, ID_CHARS - 8, 0) != CR_SUCCESS)
         return FALSE;
     lstrcpyW(item->device_id, item->interface_id);
+    if (item->bluetooth)
+        return CM_Get_DevNode_PropertyW(node, &DEVPKEY_Device_ContainerId, &type, (BYTE *)&container,
+                                        &size, 0) == CR_SUCCESS &&
+               StringFromGUID2(&container, item->device_id, ID_CHARS) > 0;
     if (wcsstr(item->interface_id, L"&MI_") && CM_Get_Parent(&parent, parent, 0) == CR_SUCCESS)
         CM_Get_Device_IDW(parent, item->device_id, ID_CHARS - 8, 0);
     return TRUE;
@@ -128,10 +161,12 @@ void hid_enumerate(HidCollections *collections)
 
         detail.data.cbSize = sizeof detail.data;
         if (!SetupDiGetDeviceInterfaceDetailW(set, &entry, &detail.data, sizeof detail, NULL, &info) ||
-            is_bluetooth_path(detail.data.DevicePath))
+            path_contains(detail.data.DevicePath, L"&ig_"))
             continue;
         ZeroMemory(item, sizeof *item);
         lstrcpynW(item->path, detail.data.DevicePath, MAX_PATH);
+        item->bluetooth = path_contains(item->path, L"{00001812-") ||
+                          path_contains(item->path, L"{00001124-");
         if (describe(item) && locate(item, info.DevInst))
             collections->count++;
     }
@@ -154,6 +189,9 @@ BOOL hid_open(HidPort *port, const HidCollection *collection)
     port->file = CreateFileW(collection->path, GENERIC_READ | GENERIC_WRITE,
                              FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                              OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+    if (port->file == INVALID_HANDLE_VALUE && collection->feature_length)
+        port->file = CreateFileW(collection->path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                                 OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
     return port->file != INVALID_HANDLE_VALUE;
 }
 

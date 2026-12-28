@@ -165,8 +165,60 @@ static void test_device_without_battery(void)
     CHECK(battery.percent == -1);
 }
 
+static bool legacy_send(void *ctx, const uint8_t *r, int length)
+{
+    FakeDevice *fake = ctx;
+    uint8_t reply[HIDPP_LONG_LEN] = {HIDPP_SHORT_ID, r[1], r[2], r[3]};
+
+    (void)length;
+    if (r[2] == 0x81 && r[3] == 0x0D) {
+        reply[4] = 65;
+        reply[6] = 0x50;
+    } else if (r[2] == 0x83 && r[3] == 0xB5 && r[4] == 0x41) {
+        const uint8_t name[] = {0x41, 4, 'M', '7', '0', '5'};
+        reply[0] = HIDPP_LONG_ID;
+        memcpy(reply + 4, name, sizeof name);
+    } else if (r[2] == 0x83 && r[3] == 0xB5 && r[4] == 0x21) {
+        reply[0] = HIDPP_LONG_ID;
+        reply[4] = 0x21;
+        reply[11] = 2;
+    } else {
+        reply[2] = 0x8F;
+        reply[3] = r[2];
+        reply[4] = r[3];
+        reply[5] = 1;
+    }
+    push(fake, reply, HIDPP_LONG_LEN);
+    return true;
+}
+
+static void test_legacy_device(void)
+{
+    FakeDevice fake = {0};
+    HidppTransport transport = {&fake, true, legacy_send, fake_receive};
+    HidppProfile profile = {0};
+    HidppBattery battery;
+
+    CHECK(hidpp_ping(&transport, 2) == HIDPP_LEGACY);
+    CHECK(hidpp_read_pairing(&transport, 2, &profile));
+    CHECK(!strcmp(profile.name, "M705") && profile.type == 3);
+    CHECK(hidpp_read_legacy_battery(&transport, 2, &battery));
+    CHECK(battery.percent == 65 && battery.charging);
+}
+
+static void test_headset(void)
+{
+    HidppBattery b = read(0x1F20, 3811 >> 8, 3811 & 0xFF, 0x03, false);
+
+    CHECK(b.percent == 50 && b.charging && !b.offline);
+    b = read(0x1F20, 3811 >> 8, 3811 & 0xFF, 0x00, false);
+    CHECK(b.offline);
+}
+
 int main(void)
 {
+    test_legacy_device();
+    test_headset();
     test_batteries();
     test_presence();
     test_device_without_battery();

@@ -12,15 +12,15 @@ It is a single small `.exe` with no installer, admin rights or extra runtime. It
 
 Requires 64-bit Windows 10 or 11.
 
-| Connection | Devices | Shown |
-| --- | --- | --- |
-| Bluetooth | Any device that reports its battery to Windows | Percentage, connection |
-| Logitech USB receiver (Unifying, Bolt, Lightspeed) | HID++ 2.0 and later | Percentage, charging, connection |
-| ATK, VXE, MCHOSE USB receiver | Most mice and several keyboards | Percentage, charging where reported, connection |
-| Razer USB receiver | BlackShark V2 HyperSpeed, V2 Pro (2023), V3, V3 Pro, V3 X; Barracuda Pro, X (2022), X Chroma; Kraken V4 | Percentage, charging, connection |
-| Xbox Wireless Adapter | Xbox controllers | Approximate level, connection |
+Any Bluetooth device that reports its battery to Windows works, whatever the brand. Devices on their own USB receiver need a protocol per brand:
 
-ATK, MCHOSE and Razer support follows public protocol notes and has not been tried on every model. Receivers from SteelSeries, Corsair, HyperX and others are **not supported** yet, nor are Razer mice, the BlackShark V2 Pro (2020) or older Logitech devices that use HID++ 1.0. Charging state is not available over Bluetooth.
+| Type | Supported |
+| --- | --- |
+| Mice and keyboards | Logitech (Unifying, Bolt, Lightspeed), Razer, SteelSeries, Corsair, ASUS ROG / TUF, HyperX, ATK / VXE / VGN, MCHOSE, Glorious, Pulsar, LAMZU, WLmouse, G-Wolves, VAXEE, Attack Shark, Inphic, AJAZZ, Rapoo, Keychron, Cooler Master, MSI, and many CompX, Rongyuan and Sonix based boards (AULA, Akko, MonsGeek, Epomaker, Redragon) |
+| Headsets | Logitech G series, SteelSeries Arctis and Nova, HyperX Cloud, Corsair Void / HS / Virtuoso, Razer BlackShark / Barracuda / Kraken V4, JBL Quantum, Sony INZONE H5 and H9 II, Audeze Maxwell, Jabra Link 380 / 390, Astro A50 Gen 5 |
+| Controllers | Xbox, DualSense, DualShock 4, Switch Pro and Joy-Con (Bluetooth), 8BitDo, GameSir |
+
+The [Turkish README](README.md#desteklenen-cihazlar) lists the models. Most of this follows public protocol notes and **has not been tried on every model**. Not supported yet: BlackShark V2 Pro (2020), Logitech G435, G535, G522 and PRO X 2. Over Bluetooth, PlayStation controllers show a level only after Steam or a game has enabled full reports.
 
 ## Install
 

@@ -74,7 +74,8 @@ static void report_device(DeviceList *list, const HidppTransport *transport,
     HidppBattery battery;
     Device *device;
 
-    if (presence != HIDPP_ONLINE && presence != HIDPP_OFFLINE)
+    if (presence == HIDPP_ABSENT || presence == HIDPP_RECEIVER ||
+        (presence == HIDPP_LEGACY && index == HIDPP_DIRECT))
         return;
 
     wsprintfW(id, L"%s#%u", endpoint, index);
@@ -83,6 +84,8 @@ static void report_device(DeviceList *list, const HidppTransport *transport,
         hidpp_load_profile(transport, index, profile);
     if (index == HIDPP_DIRECT && !profile->battery_index)
         return;
+    if (index != HIDPP_DIRECT && !profile->name[0])
+        hidpp_read_pairing(transport, index, profile);
 
     if (profile->name[0])
         MultiByteToWideChar(CP_UTF8, 0, profile->name, -1, name, NAME_CHARS);
@@ -99,8 +102,10 @@ static void report_device(DeviceList *list, const HidppTransport *transport,
         return;
     }
     device->connected = TRUE;
-    if (hidpp_read_battery(transport, index, profile, &battery)) {
-        device->battery = battery.percent;
+    if (presence == HIDPP_LEGACY ? hidpp_read_legacy_battery(transport, index, &battery)
+                                 : hidpp_read_battery(transport, index, profile, &battery)) {
+        device->connected = !battery.offline;
+        device->battery = battery.offline ? BATTERY_UNKNOWN : battery.percent;
         device->charging = battery.charging;
         device->approximate = battery.approximate;
     }

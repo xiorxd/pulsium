@@ -38,11 +38,14 @@ typedef struct {
     int percent;
     bool charging;
     bool approximate;
+    bool offline;
 } HidppBattery;
 
 HidppPresence hidpp_ping(const HidppTransport *t, uint8_t device);
 bool hidpp_load_profile(const HidppTransport *t, uint8_t device, HidppProfile *profile);
 bool hidpp_read_battery(const HidppTransport *t, uint8_t device,
                         const HidppProfile *profile, HidppBattery *battery);
+bool hidpp_read_legacy_battery(const HidppTransport *t, uint8_t device, HidppBattery *battery);
+bool hidpp_read_pairing(const HidppTransport *t, uint8_t device, HidppProfile *profile);
 
 #endif

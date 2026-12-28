@@ -17,7 +17,8 @@ bool protocol_has_step(Protocol protocol, Step step)
     case STEP_BATTERY:
         return true;
     case STEP_CHARGING:
-        return protocol == PROTOCOL_ATK_NORDIC54 || protocol >= PROTOCOL_RAZER_MEDIATEK;
+        return protocol == PROTOCOL_ATK_NORDIC54 ||
+               (protocol >= PROTOCOL_RAZER_MEDIATEK && protocol <= PROTOCOL_RAZER_FEATURE);
     default:
         return protocol == PROTOCOL_RAZER_AIROHA || protocol == PROTOCOL_RAZER_YSTECH ||
                protocol == PROTOCOL_RAZER_MACRONIX;
@@ -145,8 +146,9 @@ int build_request(Protocol protocol, Step step, uint8_t out[VENDOR_REPORT])
             out[8] = 0x84;
         out[62] = xor_range(out, 3, 60);
         return 64;
+    default:
+        return 0;
     }
-    return 0;
 }
 
 static Reply accept(Reading *reading, Step step, int level, int charge)
@@ -254,6 +256,7 @@ Reply parse_reply(Protocol protocol, Step step, const uint8_t *r, int length, Re
             r[8] != (step == STEP_CHARGING ? 0x84 : 0x80))
             return REPLY_IGNORED;
         return accept(reading, step, r[10], 0);
+    default:
+        return REPLY_IGNORED;
     }
-    return REPLY_IGNORED;
 }

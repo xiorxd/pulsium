@@ -112,7 +112,7 @@ static void visit_node(DeviceList *list, const wchar_t *instance, BOOL root_pass
         return;
     }
 
-    if (device && device->connected &&
+    if (device && device->connected && device->battery == BATTERY_UNKNOWN &&
         read_property(node, &KEY_BLUETOOTH_BATTERY, DEVPROP_TYPE_BYTE, &battery, sizeof battery) &&
         battery <= 100)
         device->battery = battery;

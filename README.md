@@ -29,30 +29,55 @@ Pulsium; kablosuz fare, klavye, kulaklık ve oyun kolunun pil seviyesini ve bağ
 
 64 bit Windows 10 veya Windows 11 gerekir.
 
-| Bağlantı | Cihazlar | Gösterilen bilgi |
-| --- | --- | --- |
-| Bluetooth | Pil bilgisini Windows'a bildiren kulaklık, fare, klavye, kalem ve oyun kolları | Yüzde, bağlantı durumu |
-| Logitech USB alıcısı (Unifying, Bolt, Lightspeed) | HID++ 2.0 ve üzerini kullanan cihazlar | Yüzde, şarj durumu, bağlantı durumu |
-| ATK, MCHOSE, Razer USB alıcısı | Aşağıdaki listeye bakın | Yüzde, şarj durumu (cihaz bildiriyorsa), bağlantı durumu |
-| Xbox Wireless Adapter | Xbox oyun kolları | Yaklaşık seviye, bağlantı durumu |
+Bluetooth cihazlarında markanın önemi yoktur: pilini Windows'a bildiren her kulaklık, fare, klavye ve oyun kolu görünür. Kendi USB alıcısıyla bağlanan cihazlarda ise her marka farklı bir protokol kullanır; desteklenenler aşağıdadır.
 
-Alıcı ile bağlanan ATK, MCHOSE ve Razer cihazlarından desteklenenler:
+### Fare ve klavye
 
 | Marka | Cihazlar |
 | --- | --- |
-| ATK, VXE, VGN | `373B` ve `3554` kimlikli alıcı kullanan fareler (F1, A9, X1, MAD R, R1 serileri), ATK Zero, Z87 ve V75X klavyeler |
-| MCHOSE fare | L7, M7, A7, K7, A5, G3, G7 serileri ve V3 modelleri |
-| MCHOSE klavye | `41E4` alıcılı modeller (G87, G98 V2 vb.), G75 V2, G87 V2, K99 V3, G98 V3, K87 V3 |
-| Razer kulaklık | BlackShark V2 HyperSpeed, V2 Pro (2023), V3, V3 Pro, V3 X; Barracuda Pro, Barracuda X (2022), X Chroma; Kraken V4 |
+| Logitech | Unifying, Bolt ve Lightspeed alıcılı fare ve klavyeler |
+| Razer | Pilini standart Razer protokolüyle bildiren kablosuz fare ve klavyeler (Viper, DeathAdder, Basilisk, Naga, Orochi, Cobra, BlackWidow, DeathStalker vb.) |
+| SteelSeries | Aerox 3/5/9, Prime, Prime Mini, Rival 3 ve Rival 650 Wireless, Apex Pro TKL Wireless |
+| Corsair | Dark Core, M65 Ultra, M75, Scimitar Elite, Harpoon, Ironclaw, Katar Pro Wireless, K57, K65 Plus |
+| ASUS ROG / TUF | Gladius III, Keris, Harpe, Chakram, Spatha X, TUF M4; Azoth, Falchion, Strix Scope; ROG OMNI alıcısı |
+| HyperX | Pulsefire Haste, Haste 2, Haste 2 S Wireless |
+| ATK, VXE, VGN | Farelerin çoğu; Z87 ve V75X klavyeler |
+| MCHOSE | L7, M7, A7, K7, A5, G3, G7 ve V3 fareler; G75 V2, G87, G98, K87 V3, K99 V3 klavyeler |
+| Glorious | Model O, O-, D, D- Wireless, Model O 2, Model D 2 PRO |
+| Pulsar, LAMZU, WLmouse, G-Wolves, VAXEE | Kablosuz farelerin çoğu |
+| Attack Shark, Inphic, AJAZZ, Rapoo | X11, R1, X3, X6, R5; IN9; AJ159, AJ179; Rapoo VT serisi |
+| Keychron, Cooler Master, MSI | M serisi 8K fareler; MM712, MM731; Clutch GM31, Versa 300 |
+| AULA, Akko, MonsGeek, Epomaker, Redragon | CompX, Rongyuan ve Sonix alıcılı klavye ve farelerin bir bölümü |
 
-Bu destek, herkese açık protokol belgelerine göre yazılmıştır ve her modelde ayrı ayrı denenmemiştir. Cihazınız görünmüyorsa [tanılama raporu](#tanılama-raporu) ile bildirin.
+### Kulaklık
 
-Bilinen sınırlar:
+| Marka | Cihazlar |
+| --- | --- |
+| Logitech | HID++ kullanan G serisi (G533, G733, G935, G PRO X vb.), G321, Astro A50 (5. nesil) |
+| SteelSeries | Arctis 1, 7, 7+, 9; Nova 3, 5, 7, Pro, Elite; GameBuds |
+| HyperX | Cloud II, II Core, III, III S, Alpha, Alpha 2, Flight, Stinger 2, Stinger Core Wireless |
+| Corsair | Void, Void Pro, Void Elite, HS70, HS80, Virtuoso, Void v2 |
+| Razer | BlackShark V2 HyperSpeed, V2 Pro (2023), V3, V3 Pro, V3 X; Barracuda Pro, X (2022), X Chroma; Kraken V4 |
+| JBL | Quantum 350, 360, 520, 610, 650, 810, 850, 950 |
+| Sony, Audeze, Jabra | INZONE H5, H9 II; Maxwell; Link 380 ve Link 390 alıcılı modeller |
 
-- SteelSeries, Corsair, HyperX gibi diğer markaların 2,4 GHz alıcıları henüz desteklenmez. Razer farelerin ve BlackShark V2 Pro (2020) kulaklığın pili de okunmaz.
-- HID++ 1.0 kullanan eski Logitech cihazları listelenmez.
-- Bluetooth üzerinden şarj durumu okunmaz, yalnızca yüzde gösterilir.
-- Bir Bluetooth cihazının yüzdesi Windows'un **Ayarlar > Bluetooth ve cihazlar** sayfasında görünmüyorsa Pulsium da gösteremez; cihaz yalnızca "Bağlı" olarak listelenir.
+### Oyun kolu
+
+| Marka | Cihazlar |
+| --- | --- |
+| Xbox | Xbox Wireless Adapter (yaklaşık seviye) veya Bluetooth |
+| PlayStation | DualSense, DualSense Edge, DualShock 4 (USB). Bluetooth'ta pil yalnızca Steam veya bir oyun tam raporu açtığında görünür |
+| Nintendo | Switch Pro Controller, Joy-Con (Bluetooth) |
+| 8BitDo, GameSir | Ultimate 2 ve D-input modundaki kollar; G7 Pro 8K, Nova, T3, Cyclone, N3S |
+
+### Bilmeniz gerekenler
+
+- Bu listelerin çoğu herkese açık protokol belgelerine göre yazıldı ve **her model gerçek cihazla tek tek denenmedi**. Görünmeyen veya yanlış değer gösteren bir model varsa [tanılama raporuyla](#tanılama-raporu) bildirin.
+- Listede olmayan modeller, aynı alıcı yongasını kullanıyorsa yine de çalışabilir.
+- `~` ile gösterilen değerler seviye veya voltajdan hesaplanır.
+- Bazı cihazlar şarj durumunu bildirmez. Bluetooth üzerinden de yalnızca yüzde okunur.
+- BlackShark V2 Pro (2020), Logitech G435, G535, G522 ve PRO X 2 kulaklıklar henüz desteklenmez.
+- Bir Bluetooth cihazının yüzdesi Windows'un **Ayarlar > Bluetooth ve cihazlar** sayfasında görünmüyorsa Pulsium da genellikle gösteremez.
 
 ## Kurulum
 
@@ -172,7 +197,7 @@ Start-Process .\pulsium.exe -ArgumentList '--list' -RedirectStandardOutput cihaz
 | Görev çubuğunda göster | Açık, kapalı | Açık |
 | Windows ile başlat | Açık, kapalı | Kapalı |
 
-Ayarlar `HKEY_CURRENT_USER\Software\Pulsium` altında saklanır. Bilgisayara takılan alıcılar ve Bluetooth bağlantıları yenileme aralığını beklemeden, birkaç saniye içinde fark edilir. Alıcısı takılı bir cihazın açılıp kapanması ise bir sonraki yenilemede görünür. Razer kulaklıklara, bağlantıları etkilenmesin diye dakikada en fazla bir kez sorgu gönderilir.
+Ayarlar `HKEY_CURRENT_USER\Software\Pulsium` altında saklanır. Bilgisayara takılan alıcılar ve Bluetooth bağlantıları yenileme aralığını beklemeden, birkaç saniye içinde fark edilir. Alıcısı takılı bir cihazın açılıp kapanması ise bir sonraki yenilemede görünür. Razer cihazlara, bağlantıları etkilenmesin diye dakikada en fazla bir kez sorgu gönderilir.
 
 ## Kaynak tüketimi
 
@@ -185,7 +210,7 @@ GitHub Actions üzerindeki Windows makinesinde, kablosuz cihaz bağlı değilken
 
 | Ölçüm | Değer |
 | --- | --- |
-| Dosya boyutu | yaklaşık 90 KB |
+| Dosya boyutu | yaklaşık 145 KB |
 | Özel bellek | 2,8 MB |
 | Çalışma kümesi (paylaşılan Windows kitaplıkları dahil) | 14,1 MB |
 | 20 saniye boştayken işlemci süresi | 0 ms |
@@ -256,7 +281,7 @@ make
 `v` ile başlayan bir etiket gönderildiğinde GitHub Actions programı derler ve Releases sayfasına ekler:
 
 ```bash
-git tag v1.1.0 && git push origin v1.1.0
+git tag v1.2.0 && git push origin v1.2.0
 ```
 
 ## Katkıda bulunma
@@ -267,7 +292,10 @@ git tag v1.1.0 && git push origin v1.1.0
 | `src/bluetooth.c` | Bluetooth cihazları |
 | `src/widget.c` | Görev çubuğu göstergesi |
 | `src/hid.c` | USB alıcılarını bulma ve okuma |
-| `src/receivers.c`, `src/vendor.c` | ATK, MCHOSE ve Razer cihazları ile protokolleri |
+| `src/models.c` | Desteklenen cihazların listesi |
+| `src/probes.c`, `src/probe.c` | Cihaz ailelerinin istek ve yanıt tanımları |
+| `src/vendor.c` | Tabloya sığmayan ATK, MCHOSE ve Razer protokolleri |
+| `src/receivers.c` | USB alıcılarına sorgu gönderme |
 | `src/report.c` | Tanılama raporu |
 | `src/logitech.c`, `src/hidpp.c` | Logitech alıcıları ve HID++ protokolü |
 | `src/xinput.c` | Xbox oyun kolları |
@@ -275,11 +303,11 @@ git tag v1.1.0 && git push origin v1.1.0
 | `src/text.c` | Türkçe ve İngilizce metinler |
 | `src/settings.c` | Kayıtlı ayarlar |
 
-Yeni bir model çoğu zaman `src/receivers.c` içindeki `matches` tablosuna bir satır eklemekle desteklenir. Yeni bir protokol için `src/vendor.c` dosyasına istek ve yanıt biçimini, `tests/test_vendor.c` dosyasına gerçek bir yanıt örneğini ekleyin. `make preview`, arayüzü örnek cihazlarla gösteren `build/preview.exe` dosyasını üretir. Göndermeden önce `make test` ve `make` komutlarının uyarısız bittiğini kontrol edin.
+Yeni bir model çoğu zaman `src/models.c` tablosuna ürün kimliğini eklemekle desteklenir. Yeni bir protokol için `src/probes.c` dosyasına isteği, yanıtın nasıl tanınacağını ve yüzdenin hangi baytta olduğunu, `tests/test_probe.c` dosyasına da gerçek bir yanıt örneğini ekleyin. `make preview`, arayüzü örnek cihazlarla gösteren `build/preview.exe` dosyasını üretir. Göndermeden önce `make test` ve `make` komutlarının uyarısız bittiğini kontrol edin.
 
 ## Teşekkür
 
-Protokol bilgileri şu projelerin belgelerinden derlenmiştir: [ATK_tray](https://github.com/Fan4Metal/ATK_tray), [atk-battery-tray](https://github.com/su1073033508-ops/atk-battery-tray), [ampere](https://github.com/crian/ampere), [mchose-battery-tray](https://github.com/marsuyone/mchose-battery-tray), [mchose-linux](https://github.com/alexfrih/mchose-linux), [HaloBattery](https://github.com/HeyOkay/HaloBattery), [myfinder-device-battery](https://github.com/wushuai0802/myfinder-device-battery), [OpenRazer](https://github.com/openrazer/openrazer), [blackshark-linux](https://github.com/everyoneexe/blackshark-linux), [barracuda-x-battery](https://github.com/nightdevx/barracuda-x-battery), [razer-blackshark-v2-hyperspeed-webhid](https://github.com/justik13/razer-blackshark-v2-hyperspeed-webhid).
+Protokol bilgileri şu projelerin belgelerinden derlenmiştir: [ATK_tray](https://github.com/Fan4Metal/ATK_tray), [atk-battery-tray](https://github.com/su1073033508-ops/atk-battery-tray), [ampere](https://github.com/crian/ampere), [mchose-battery-tray](https://github.com/marsuyone/mchose-battery-tray), [mchose-linux](https://github.com/alexfrih/mchose-linux), [HaloBattery](https://github.com/HeyOkay/HaloBattery), [myfinder-device-battery](https://github.com/wushuai0802/myfinder-device-battery), [HeadsetControl](https://github.com/Sapd/HeadsetControl), [rivalcfg](https://github.com/flozz/rivalcfg), [OpenRazer](https://github.com/openrazer/openrazer), [blackshark-linux](https://github.com/everyoneexe/blackshark-linux), [barracuda-x-battery](https://github.com/nightdevx/barracuda-x-battery), [razer-blackshark-v2-hyperspeed-webhid](https://github.com/justik13/razer-blackshark-v2-hyperspeed-webhid).
 
 ## Lisans
 

@@ -1,96 +1,33 @@
 #include "hid.h"
+#include "models.h"
 #include "text.h"
 #include "vendor.h"
-
-#define VENDOR_ATK 0x373B
-#define VENDOR_VXE 0x3554
-#define VENDOR_ATK_KEYBOARD 0x320F
-#define VENDOR_MCHOSE 0x3837
-#define VENDOR_MCHOSE_REALTEK 0x5253
-#define VENDOR_MCHOSE_KEYBOARD 0x41E4
-#define VENDOR_MCHOSE_G7 0xA8A5
-#define VENDOR_MCHOSE_A5 0x2023
-#define VENDOR_REALTEK 0x0BDA
-#define VENDOR_RAZER 0x1532
 
 #define ATTEMPTS 3
 #define REPLY_TIMEOUT_MS 400
 #define FEATURE_DELAY_MS 120
+#define POLL_DELAY_MS 40
+#define POLL_COUNT 6
 #define RAZER_MIN_INTERVAL_MS 55000
-#define MAX_REMEMBERED 8
-
-typedef struct {
-    WORD vendor_id;
-    WORD product_id;
-    WORD usage_page;
-    WORD usage;
-    WORD output_length;
-    BYTE output_id;
-    WORD feature_length;
-    Protocol protocol;
-    DeviceKind kind;
-} Match;
+#define SILENT_RETRY_MS 600000
+#define SILENT_FAILURES 2
+#define MAX_REMEMBERED 32
 
 typedef struct {
     wchar_t id[ID_CHARS];
+    wchar_t path[MAX_PATH];
+    const Probe *probe;
     ULONGLONG time;
+    int failures;
+    unsigned failed_scan;
+    BOOL known;
     BOOL answered;
     Reading reading;
 } Remembered;
 
-static const Match matches[] = {
-    {VENDOR_ATK, 0, 0xFF02, 2, 17, 0x08, 0, PROTOCOL_COMPX, KIND_MOUSE},
-    {VENDOR_VXE, 0, 0xFF02, 2, 17, 0x08, 0, PROTOCOL_COMPX, KIND_MOUSE},
-    {VENDOR_ATK, 0, 0xFF05, 1, 64, 0x08, 0, PROTOCOL_ATK_NORDIC54, KIND_MOUSE},
-    {VENDOR_ATK, 0, 0xFF1C, 0x92, 64, 0x04, 0, PROTOCOL_ATK_KEYBOARD, KIND_KEYBOARD},
-    {VENDOR_ATK_KEYBOARD, 0x5088, 0xFF1C, 0x92, 0, 0x04, 0, PROTOCOL_ATK_KEYBOARD, KIND_KEYBOARD},
-    {VENDOR_ATK_KEYBOARD, 0x5055, 0xFF1C, 0x92, 0, 0x04, 0, PROTOCOL_ATK_KEYBOARD, KIND_KEYBOARD},
-
-    {VENDOR_MCHOSE, 0, 0xFF01, 0, 0, 0x4D, 0, PROTOCOL_MCHOSE_V3, KIND_MOUSE},
-    {VENDOR_MCHOSE_REALTEK, 0, 0xFF01, 0, 0, 0, 21, PROTOCOL_MCHOSE_FEATURE, KIND_MOUSE},
-    {VENDOR_MCHOSE, 0, 0xFF01, 0, 0, 0, 21, PROTOCOL_MCHOSE_FEATURE, KIND_MOUSE},
-    {VENDOR_MCHOSE_KEYBOARD, 0x1102, 0xFF01, 0, 0, 0, 21, PROTOCOL_MCHOSE_FEATURE, KIND_MOUSE},
-    {VENDOR_REALTEK, 0x4762, 0xFF01, 0, 0, 0, 21, PROTOCOL_MCHOSE_FEATURE, KIND_MOUSE},
-    {VENDOR_MCHOSE, 0, 0xFF01, 0, 65, 0, 0, PROTOCOL_MCHOSE_G, KIND_MOUSE},
-    {VENDOR_MCHOSE_G7, 0x2255, 0xFF01, 0, 65, 0, 0, PROTOCOL_MCHOSE_G, KIND_MOUSE},
-    {VENDOR_MCHOSE_A5, 0, 0xFFFF, 0, 0, 0, 65, PROTOCOL_MCHOSE_A5, KIND_MOUSE},
-    {VENDOR_MCHOSE_A5, 0, 0xFF01, 0, 0, 0, 65, PROTOCOL_MCHOSE_A5, KIND_MOUSE},
-    {VENDOR_MCHOSE, 0, 0xFF80, 1, 0, 0x4D, 0, PROTOCOL_MCHOSE_KEYBOARD_V3, KIND_KEYBOARD},
-    {VENDOR_MCHOSE, 0x3033, 0x0001, 0, 65, 0, 0, PROTOCOL_MCHOSE_KEYBOARD_V2, KIND_KEYBOARD},
-    {VENDOR_MCHOSE, 0x201B, 0xFF02, 2, 20, 0x13, 0, PROTOCOL_MCHOSE_KEYBOARD, KIND_KEYBOARD},
-    {VENDOR_MCHOSE_KEYBOARD, 0, 0xFF02, 2, 20, 0x13, 0, PROTOCOL_MCHOSE_KEYBOARD, KIND_KEYBOARD},
-    {VENDOR_VXE, 0xFA09, 0xFF02, 2, 20, 0x13, 0, PROTOCOL_MCHOSE_KEYBOARD, KIND_KEYBOARD},
-
-    {VENDOR_RAZER, 0x056E, 0xFF14, 1, 64, 0x02, 0, PROTOCOL_RAZER_MEDIATEK_CABLE, KIND_HEADSET},
-    {VENDOR_RAZER, 0x0A4E, 0xFF14, 1, 64, 0x02, 0, PROTOCOL_RAZER_MEDIATEK_CABLE, KIND_HEADSET},
-    {VENDOR_RAZER, 0x056B, 0xFF14, 1, 64, 0x02, 0, PROTOCOL_RAZER_MEDIATEK_CABLE, KIND_HEADSET},
-    {VENDOR_RAZER, 0, 0xFF14, 1, 64, 0x02, 0, PROTOCOL_RAZER_MEDIATEK, KIND_HEADSET},
-    {VENDOR_RAZER, 0x0565, 0xFF00, 1, 64, 0x02, 0, PROTOCOL_RAZER_MEDIATEK, KIND_HEADSET},
-    {VENDOR_RAZER, 0x0555, 0xFF00, 1, 64, 0x02, 0, PROTOCOL_RAZER_AIROHA, KIND_HEADSET},
-    {VENDOR_RAZER, 0x053A, 0xFF00, 1, 64, 0x02, 0, PROTOCOL_RAZER_AIROHA, KIND_HEADSET},
-    {VENDOR_RAZER, 0x054E, 0xFF00, 1, 64, 0x02, 0, PROTOCOL_RAZER_YSTECH, KIND_HEADSET},
-    {VENDOR_RAZER, 0x0550, 0xFF00, 1, 64, 0x02, 0, PROTOCOL_RAZER_YSTECH, KIND_HEADSET},
-    {VENDOR_RAZER, 0x0552, 0xFF00, 1, 64, 0x01, 0, PROTOCOL_RAZER_MACRONIX, KIND_HEADSET},
-    {VENDOR_RAZER, 0x057D, 0xFF82, 1, 0, 0, 64, PROTOCOL_RAZER_FEATURE, KIND_HEADSET},
-    {VENDOR_RAZER, 0x057C, 0xFF82, 1, 0, 0, 64, PROTOCOL_RAZER_FEATURE, KIND_HEADSET},
-    {VENDOR_RAZER, 0x0A5B, 0xFF82, 1, 0, 0, 64, PROTOCOL_RAZER_FEATURE, KIND_HEADSET},
-};
-
-static const Match *find_match(const HidCollection *c)
-{
-    for (int i = 0; i < (int)ARRAYSIZE(matches); i++) {
-        const Match *m = &matches[i];
-        if (m->vendor_id == c->vendor_id && m->usage_page == c->usage_page &&
-            (!m->product_id || m->product_id == c->product_id) &&
-            (!m->usage || m->usage == c->usage) &&
-            (!m->output_length || m->output_length == c->output_length) &&
-            (!m->output_id || m->output_id == c->output_id) &&
-            (m->feature_length ? c->feature_length >= m->feature_length : !c->feature_length ||
-                                                                          m->output_id))
-            return m;
-    }
-    return NULL;
-}
+static Remembered remembered[MAX_REMEMBERED];
+static int next_remembered;
+static unsigned current_scan;
 
 static BOOL send_output(HidPort *port, Protocol protocol, const BYTE *request, int length)
 {
@@ -174,50 +111,185 @@ static BOOL read_device(const HidCollection *collection, Protocol protocol, Read
     return answered;
 }
 
-static BOOL read_razer(const HidCollection *collection, Protocol protocol, Reading *reading)
+static Reply poll_reply(HidPort *port, const Probe *probe, Reading *reading)
 {
-    static Remembered remembered[MAX_REMEMBERED];
-    static int next;
-    Remembered *entry = NULL;
+    BYTE report[HID_MAX_REPORT];
 
-    for (int i = 0; i < MAX_REMEMBERED; i++)
-        if (!lstrcmpW(remembered[i].id, collection->device_id))
-            entry = &remembered[i];
-    if (entry && GetTickCount64() - entry->time < RAZER_MIN_INTERVAL_MS) {
-        *reading = entry->reading;
-        return entry->answered;
+    for (int i = 0; i < POLL_COUNT; i++) {
+        BOOL feature = probe->transport == SEND_FEATURE || probe->transport == GET_FEATURE;
+        Reply reply;
+        int length;
+
+        if (probe->transport != GET_FEATURE && probe->transport != GET_INPUT)
+            Sleep(POLL_DELAY_MS);
+        length = feature ? hid_get_feature(port, probe->reply_id, report)
+                         : hid_get_input(port, probe->reply_id, report);
+        reply = length ? probe_parse(probe, report, length, reading) : REPLY_IGNORED;
+        if (reply != REPLY_IGNORED || probe->transport == GET_FEATURE || probe->transport == GET_INPUT)
+            return reply;
     }
-    if (!entry) {
-        entry = &remembered[next];
-        next = (next + 1) % MAX_REMEMBERED;
-        lstrcpynW(entry->id, collection->device_id, ID_CHARS);
-    }
-    entry->answered = read_device(collection, protocol, reading);
-    entry->reading = *reading;
-    entry->time = GetTickCount64();
-    return entry->answered;
+    return REPLY_IGNORED;
 }
 
-static const wchar_t *brand_of(const HidCollection *collection)
+static Reply await_reply(HidPort *port, const Probe *probe, Reading *reading)
 {
-    switch (collection->vendor_id) {
-    case VENDOR_RAZER:
-        return L"Razer";
-    case VENDOR_ATK:
-    case VENDOR_ATK_KEYBOARD:
-        return L"ATK";
-    case VENDOR_VXE:
-        return L"VXE";
-    default:
-        return L"MCHOSE";
+    BYTE report[HID_MAX_REPORT];
+    int remaining = probe->timeout_ms ? probe->timeout_ms : REPLY_TIMEOUT_MS;
+    int length;
+
+    while ((length = hid_read(&port, 1, report, &remaining)) > 0) {
+        Reply reply = probe_parse(probe, report, length, reading);
+        if (reply != REPLY_IGNORED)
+            return reply;
     }
+    return REPLY_IGNORED;
+}
+
+static Reply ask_once(HidPort *port, const Probe *probe, Reading *reading)
+{
+    BYTE request[PROBE_REPORT];
+    int length = probe_request(probe, request);
+
+    switch (probe->transport) {
+    case SEND_OUTPUT:
+        return hid_write(port, request, length) ? await_reply(port, probe, reading) : REPLY_IGNORED;
+    case SEND_FEATURE_READ_INPUT:
+        return hid_set_feature(port, request, length) || hid_write(port, request, length)
+                   ? await_reply(port, probe, reading) : REPLY_IGNORED;
+    case SEND_OUTPUT_POLL_INPUT:
+        return hid_write(port, request, length) ? poll_reply(port, probe, reading) : REPLY_IGNORED;
+    case SEND_FEATURE:
+        return hid_set_feature(port, request, length) ? poll_reply(port, probe, reading) : REPLY_IGNORED;
+    case LISTEN:
+        return await_reply(port, probe, reading);
+    default:
+        return poll_reply(port, probe, reading);
+    }
+}
+
+static Reply ask(HidPort *port, const Probe *probe, int attempts, Reading *reading)
+{
+    Reply reply = REPLY_IGNORED;
+
+    if (probe->transport == LISTEN || probe->transport == GET_FEATURE || probe->transport == GET_INPUT)
+        attempts = 1;
+    for (int i = 0; i < attempts && reply == REPLY_IGNORED; i++)
+        reply = ask_once(port, probe, reading);
+    return reply;
+}
+
+static BOOL run_probe(HidPort *port, const Probe *probe, Reading *reading)
+{
+    Reading extra = {0};
+
+    if (probe->link && ask(port, probe->link, 1, &extra) == REPLY_ASLEEP)
+        return FALSE;
+    if (ask(port, probe, probe->fallback ? 1 : ATTEMPTS, reading) != REPLY_VALID)
+        return FALSE;
+    if (probe->charge && ask(port, probe->charge, 1, &extra) == REPLY_VALID)
+        reading->charging = extra.charging;
+    return TRUE;
+}
+
+static BOOL read_probed(const HidCollection *collection, const Model *model, Remembered *memory,
+                        Reading *reading)
+{
+    HidPort port;
+    BOOL answered = FALSE;
+
+    if (hid_open(&port, collection)) {
+        if (memory->probe)
+            answered = run_probe(&port, memory->probe, reading);
+        for (const Probe *p = memory->probe ? NULL : model->probe; p && !answered; p = p->fallback) {
+            answered = run_probe(&port, p, reading);
+            if (answered)
+                memory->probe = p;
+        }
+    }
+    hid_close(&port);
+    return answered;
+}
+
+static Remembered *recall(const wchar_t *id)
+{
+    Remembered *entry;
+
+    for (int i = 0; i < MAX_REMEMBERED; i++)
+        if (!lstrcmpW(remembered[i].id, id))
+            return &remembered[i];
+    entry = &remembered[next_remembered];
+    next_remembered = (next_remembered + 1) % MAX_REMEMBERED;
+    ZeroMemory(entry, sizeof *entry);
+    lstrcpynW(entry->id, id, ID_CHARS);
+    return entry;
+}
+
+static BOOL is_present(const HidCollections *collections, const wchar_t *path)
+{
+    for (int i = 0; i < collections->count; i++)
+        if (!lstrcmpW(collections->items[i].path, path))
+            return TRUE;
+    return FALSE;
+}
+
+static BOOL should_skip(const HidCollections *collections, const HidCollection *collection,
+                        const Model *model, const Remembered *memory)
+{
+    if (memory->known)
+        return lstrcmpW(memory->path, collection->path) && is_present(collections, memory->path);
+    return model->quiet && memory->failures >= SILENT_FAILURES &&
+           memory->failed_scan != current_scan &&
+           GetTickCount64() - memory->time < SILENT_RETRY_MS;
+}
+
+static BOOL read_receiver(const HidCollection *collection, const Model *model, Remembered *memory,
+                          Reading *reading)
+{
+    if (collection->vendor_id == VENDOR_RAZER && memory->known &&
+        GetTickCount64() - memory->time < RAZER_MIN_INTERVAL_MS) {
+        *reading = memory->reading;
+        return memory->answered;
+    }
+    memory->answered = model->protocol == PROTOCOL_PROBE
+                           ? read_probed(collection, model, memory, reading)
+                           : read_device(collection, model->protocol, reading);
+    if (memory->answered) {
+        memory->known = TRUE;
+        lstrcpynW(memory->path, collection->path, MAX_PATH);
+    }
+    memory->reading = *reading;
+    return memory->answered;
+}
+
+static BOOL contains(const wchar_t *text_value, const wchar_t *const *words, int count)
+{
+    wchar_t lower[NAME_CHARS];
+
+    lstrcpynW(lower, text_value, NAME_CHARS);
+    CharLowerW(lower);
+    for (int i = 0; i < count; i++)
+        if (wcsstr(lower, words[i]))
+            return TRUE;
+    return FALSE;
+}
+
+static DeviceKind kind_of(const HidCollection *collection, const Model *model)
+{
+    static const wchar_t *const keyboards[] = {
+        L"keyboard", L"blackwidow", L"deathstalker", L"huntsman", L"joro", L"pro type", L"k57",
+        L"k63", L"k65", L"k70", L"k100"
+    };
+
+    if (model->kind != KIND_OTHER)
+        return model->kind;
+    return contains(collection->product, keyboards, ARRAYSIZE(keyboards)) ? KIND_KEYBOARD : KIND_MOUSE;
 }
 
 static BOOL is_generic_word(const wchar_t *word)
 {
     static const wchar_t *const generic[] = {
         L"Dongle", L"Receiver", L"Wireless", L"2.4G", L"2.4GHz", L"2.4", L"USB", L"Mouse",
-        L"Keyboard", L"Gaming", L"Device", L"HID", L"1K", L"4K", L"8K", L"Nano", L"NK"
+        L"Keyboard", L"Gaming", L"Device", L"HID", L"1K", L"4K", L"8K", L"Nano", L"NK", L"SLIPSTREAM", L"LIGHTSPEED"
     };
 
     for (int i = 0; i < (int)ARRAYSIZE(generic); i++)
@@ -226,11 +298,12 @@ static BOOL is_generic_word(const wchar_t *word)
     return FALSE;
 }
 
-static void device_name(const HidCollection *collection, DeviceKind kind, wchar_t name[NAME_CHARS])
+static void device_name(const HidCollection *collection, const Model *model, DeviceKind kind,
+                        wchar_t name[NAME_CHARS])
 {
-    const wchar_t *brand = brand_of(collection);
-    const wchar_t *cursor = collection->product;
-    wchar_t model[NAME_CHARS] = L"";
+    const wchar_t *brand = model->brand ? model->brand : L"";
+    const wchar_t *cursor = model->name ? model->name : collection->product;
+    wchar_t model_name[NAME_CHARS + 2] = L"";
     int used = 0;
 
     while (*cursor) {
@@ -243,15 +316,17 @@ static void device_name(const HidCollection *collection, DeviceKind kind, wchar_
             word[length++] = *cursor++;
         word[length] = L'\0';
         if (length && !is_generic_word(word) && lstrcmpiW(word, brand))
-            used += wsprintfW(model + used, used ? L" %s" : L"%s", word);
+            used += wsprintfW(model_name + used, used ? L" %s" : L"%s", word);
     }
     if (!used)
-        lstrcpyW(model, text(kind == KIND_KEYBOARD ? TEXT_KEYBOARD
-                                                   : kind == KIND_HEADSET ? TEXT_HEADSET : TEXT_MOUSE));
+        lstrcpyW(model_name, text(kind == KIND_KEYBOARD  ? TEXT_KEYBOARD
+                                  : kind == KIND_HEADSET ? TEXT_HEADSET
+                                  : kind == KIND_GAMEPAD ? TEXT_GAMEPAD : TEXT_MOUSE));
     lstrcpynW(name, brand, NAME_CHARS);
     used = lstrlenW(name);
-    name[used++] = L' ';
-    lstrcpynW(name + used, model, NAME_CHARS - used);
+    if (used)
+        name[used++] = L' ';
+    lstrcpynW(name + used, model_name, NAME_CHARS - used);
 }
 
 static BOOL already_answered(const DeviceList *list, int first, const wchar_t *id)
@@ -277,37 +352,62 @@ static BOOL replaced_by_connected(const DeviceList *list, const WORD *vendors, i
     return FALSE;
 }
 
-void scan_receivers(DeviceList *list, const HidCollections *collections)
+static void scan_model(DeviceList *list, const HidCollections *collections, HidCollection *collection,
+                       const Model *model, WORD *vendors, int first)
+{
+    Reading reading = {.percent = BATTERY_UNKNOWN};
+    wchar_t id[ID_CHARS + 4], name[NAME_CHARS];
+    Remembered *memory;
+    Device *device;
+    BOOL answered;
+
+    lstrcpyW(id, collection->device_id);
+    if (model->slot)
+        wsprintfW(id + min(lstrlenW(id), ID_CHARS - 4), L"#%u", model->slot);
+    memory = recall(id);
+    if (already_answered(list, first, id) || should_skip(collections, collection, model, memory))
+        return;
+
+    answered = read_receiver(collection, model, memory, &reading);
+    memory->time = GetTickCount64();
+    if (answered) {
+        memory->failures = 0;
+    } else if (memory->failed_scan != current_scan) {
+        memory->failures++;
+        memory->failed_scan = current_scan;
+    }
+    if (!answered && model->quiet && (!memory->known || model->bluetooth))
+        return;
+
+    hid_read_product(collection);
+    device_name(collection, model, kind_of(collection, model), name);
+    device = add_device(list, id, name);
+    if (!device)
+        return;
+    vendors[list->count - 1] = collection->vendor_id;
+    device->kind = kind_of(collection, model);
+    device->has_receiver = !model->bluetooth;
+    device->connected = answered;
+    if (answered) {
+        device->battery = reading.percent < 0 ? BATTERY_UNKNOWN : reading.percent;
+        device->charging = reading.charging;
+    }
+}
+
+void scan_receivers(DeviceList *list, HidCollections *collections)
 {
     WORD vendors[MAX_DEVICES] = {0};
     BOOL drop[MAX_DEVICES] = {0};
     int first = list->count, kept = first;
 
+    current_scan++;
     for (int i = 0; i < collections->count; i++) {
-        const HidCollection *collection = &collections->items[i];
-        const Match *match = find_match(collection);
-        Reading reading = {.percent = BATTERY_UNKNOWN};
-        wchar_t name[NAME_CHARS];
-        Device *device;
-        BOOL answered;
+        HidCollection *collection = &collections->items[i];
+        const Model *model = next_model(collection, NULL);
 
-        if (!match || already_answered(list, first, collection->device_id))
-            continue;
-        answered = collection->vendor_id == VENDOR_RAZER
-                       ? read_razer(collection, match->protocol, &reading)
-                       : read_device(collection, match->protocol, &reading);
-
-        device_name(collection, match->kind, name);
-        device = add_device(list, collection->device_id, name);
-        if (!device)
-            break;
-        vendors[list->count - 1] = collection->vendor_id;
-        device->kind = match->kind;
-        device->has_receiver = TRUE;
-        device->connected = answered;
-        if (answered) {
-            device->battery = reading.percent;
-            device->charging = reading.charging;
+        while (model) {
+            scan_model(list, collections, collection, model, vendors, first);
+            model = model->slot ? next_model(collection, model) : NULL;
         }
     }
 

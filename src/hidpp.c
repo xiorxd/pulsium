@@ -1,4 +1,5 @@
 #include "hidpp.h"
+#include "battery.h"
 
 #include <string.h>
 
@@ -10,6 +11,13 @@
 #define FEATURE_BATTERY_STATUS 0x1000
 #define FEATURE_BATTERY_VOLTAGE 0x1001
 #define FEATURE_UNIFIED_BATTERY 0x1004
+#define FEATURE_ADC_MEASUREMENT 0x1F20
+
+#define REGISTER_GET 0x81
+#define REGISTER_GET_LONG 0x83
+#define REGISTER_BATTERY_STATUS 0x07
+#define REGISTER_BATTERY_CHARGE 0x0D
+#define REGISTER_PAIRING 0xB5
 
 #define ERROR_REPORT_V1 0x8F
 #define ERROR_REPORT_V2 0xFF
@@ -22,12 +30,11 @@ enum {
 
 enum { REPLY_OK = 0, REPLY_TIMEOUT = -1, REPLY_FEATURE_ERROR = -2 };
 
-static int request(const HidppTransport *t, uint8_t device, uint8_t index, uint8_t function,
-                   const uint8_t params[3], uint8_t reply[16])
+static int exchange(const HidppTransport *t, uint8_t device, uint8_t index, uint8_t call,
+                    const uint8_t params[3], uint8_t reply[16])
 {
     uint8_t out[HIDPP_LONG_LEN] = {0};
     uint8_t in[HIDPP_LONG_LEN];
-    uint8_t call = (uint8_t)(function << 4 | SOFTWARE_ID);
     int remaining = REPLY_TIMEOUT_MS;
 
     out[0] = t->use_short ? HIDPP_SHORT_ID : HIDPP_LONG_ID;
@@ -57,6 +64,12 @@ static int request(const HidppTransport *t, uint8_t device, uint8_t index, uint8
         }
     }
     return REPLY_TIMEOUT;
+}
+
+static int request(const HidppTransport *t, uint8_t device, uint8_t index, uint8_t function,
+                   const uint8_t params[3], uint8_t reply[16])
+{
+    return exchange(t, device, index, (uint8_t)(function << 4 | SOFTWARE_ID), params, reply);
 }
 
 HidppPresence hidpp_ping(const HidppTransport *t, uint8_t device)
@@ -112,7 +125,8 @@ static void load_identity(const HidppTransport *t, uint8_t device, char *name, i
 bool hidpp_load_profile(const HidppTransport *t, uint8_t device, HidppProfile *profile)
 {
     static const uint16_t features[] = {
-        FEATURE_UNIFIED_BATTERY, FEATURE_BATTERY_STATUS, FEATURE_BATTERY_VOLTAGE
+        FEATURE_UNIFIED_BATTERY, FEATURE_BATTERY_STATUS, FEATURE_BATTERY_VOLTAGE,
+        FEATURE_ADC_MEASUREMENT
     };
 
     memset(profile, 0, sizeof *profile);
@@ -139,26 +153,6 @@ static int percent_from_level(uint8_t level)
     return -1;
 }
 
-static int percent_from_millivolts(int mv)
-{
-    static const struct { int mv, percent; } curve[] = {
-        {4186, 100}, {4067, 90}, {3989, 80}, {3922, 70}, {3859, 60}, {3811, 50}, {3778, 40},
-        {3751, 30}, {3717, 20}, {3671, 10}, {3646, 5}, {3579, 2}, {3500, 0}
-    };
-    const int last = sizeof curve / sizeof *curve - 1;
-
-    if (mv >= curve[0].mv)
-        return 100;
-    for (int i = 1; i <= last; i++) {
-        if (mv >= curve[i].mv) {
-            int span = curve[i - 1].mv - curve[i].mv;
-            int gain = curve[i - 1].percent - curve[i].percent;
-            return curve[i].percent + (mv - curve[i].mv) * gain / span;
-        }
-    }
-    return 0;
-}
-
 bool hidpp_read_battery(const HidppTransport *t, uint8_t device,
                         const HidppProfile *profile, HidppBattery *battery)
 {
@@ -169,6 +163,7 @@ bool hidpp_read_battery(const HidppTransport *t, uint8_t device,
     battery->percent = -1;
     battery->charging = false;
     battery->approximate = false;
+    battery->offline = false;
 
     if (!profile->battery_index ||
         request(t, device, profile->battery_index, function, params, reply) != REPLY_OK)
@@ -192,8 +187,56 @@ bool hidpp_read_battery(const HidppTransport *t, uint8_t device,
         battery->charging = (reply[2] & 0x80) && (reply[2] & 0x07) <= 1;
         battery->approximate = true;
         break;
+    case FEATURE_ADC_MEASUREMENT:
+        battery->offline = !(reply[2] & 0x01);
+        battery->percent = percent_from_millivolts(reply[0] << 8 | reply[1]);
+        battery->charging = reply[2] & 0x02;
+        battery->approximate = true;
+        break;
     }
     if (battery->percent > 100)
         battery->percent = 100;
     return true;
+}
+
+bool hidpp_read_legacy_battery(const HidppTransport *t, uint8_t device, HidppBattery *battery)
+{
+    const uint8_t params[3] = {0};
+    uint8_t reply[16];
+
+    memset(battery, 0, sizeof *battery);
+    if (exchange(t, device, REGISTER_GET, REGISTER_BATTERY_CHARGE, params, reply) == REPLY_OK) {
+        battery->percent = reply[0] > 100 ? 100 : reply[0];
+        battery->charging = (reply[2] & 0xF0) == 0x50;
+        return true;
+    }
+    if (exchange(t, device, REGISTER_GET, REGISTER_BATTERY_STATUS, params, reply) == REPLY_OK) {
+        battery->percent = reply[0] >= 7 ? 90 : reply[0] >= 5 ? 50 : reply[0] >= 3 ? 20 : 5;
+        battery->charging = (reply[1] & 0xF0) == 0x20;
+        battery->approximate = true;
+        return reply[0] != 0;
+    }
+    return false;
+}
+
+bool hidpp_read_pairing(const HidppTransport *t, uint8_t device, HidppProfile *profile)
+{
+    uint8_t params[3] = {(uint8_t)(0x40 + device - 1)};
+    uint8_t reply[16];
+    int length;
+
+    if (exchange(t, HIDPP_DIRECT, REGISTER_GET_LONG, REGISTER_PAIRING, params, reply) != REPLY_OK ||
+        reply[0] != params[0])
+        return false;
+    length = reply[1] < 14 ? reply[1] : 14;
+    memcpy(profile->name, reply + 2, (size_t)length);
+    profile->name[length] = '\0';
+
+    params[0] = (uint8_t)(0x20 + device - 1);
+    profile->type = 0xFF;
+    if (exchange(t, HIDPP_DIRECT, REGISTER_GET_LONG, REGISTER_PAIRING, params, reply) == REPLY_OK) {
+        uint8_t kind = reply[7] & 0x0F;
+        profile->type = kind == 1 ? 0 : kind == 2 ? 3 : 0xFF;
+    }
+    return length > 0;
 }

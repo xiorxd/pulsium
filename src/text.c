@@ -20,6 +20,7 @@ static const wchar_t *const strings[TEXT_COUNT][2] = {
     [TEXT_MOUSE] = {L"Mouse", L"Fare"},
     [TEXT_KEYBOARD] = {L"Keyboard", L"Klavye"},
     [TEXT_HEADSET] = {L"Headset", L"Kulaklık"},
+    [TEXT_GAMEPAD] = {L"Controller", L"Oyun kolu"},
     [TEXT_ASLEEP] = {L"Asleep or off", L"Uykuda veya kapalı"},
     [TEXT_LAST_KNOWN] = {L"%s (last %s)", L"%s (son %s)"},
     [TEXT_WIDGET] = {L"Show on taskbar", L"Görev çubuğunda göster"},

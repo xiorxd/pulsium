@@ -3,8 +3,8 @@
 
 #include "device.h"
 
-#define HID_MAX_COLLECTIONS 96
-#define HID_MAX_REPORT 128
+#define HID_MAX_COLLECTIONS 128
+#define HID_MAX_REPORT 600
 
 typedef struct {
     wchar_t path[MAX_PATH];
@@ -19,6 +19,7 @@ typedef struct {
     WORD output_length;
     WORD feature_length;
     BYTE output_id;
+    BOOL bluetooth;
 } HidCollection;
 
 typedef struct {
@@ -39,6 +40,7 @@ typedef struct {
 typedef void (*HidTrace)(const wchar_t *line);
 
 void hid_enumerate(HidCollections *collections);
+void hid_read_product(HidCollection *collection);
 void hid_set_trace(HidTrace trace);
 
 BOOL hid_open(HidPort *port, const HidCollection *collection);
@@ -50,6 +52,6 @@ int hid_get_feature(HidPort *port, BYTE report_id, BYTE report[HID_MAX_REPORT]);
 int hid_get_input(HidPort *port, BYTE report_id, BYTE report[HID_MAX_REPORT]);
 
 void scan_logitech(DeviceList *list, const HidCollections *collections);
-void scan_receivers(DeviceList *list, const HidCollections *collections);
+void scan_receivers(DeviceList *list, HidCollections *collections);
 
 #endif

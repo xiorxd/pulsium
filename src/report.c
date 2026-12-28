@@ -28,11 +28,14 @@ static void write_collections(void)
     hid_enumerate(collections);
     write_line(L"[HID]");
     for (int i = 0; i < collections->count; i++) {
-        const HidCollection *c = &collections->items[i];
+        HidCollection *c = &collections->items[i];
         wchar_t line[256];
-        wsprintfW(line, L"%04x:%04x %04x:%04x in=%u out=%u feature=%u id=%02x \"%s\"",
+
+        hid_read_product(c);
+        wsprintfW(line, L"%04x:%04x %04x:%04x in=%u out=%u feature=%u id=%02x%s \"%s\"",
                   c->vendor_id, c->product_id, c->usage_page, c->usage, c->input_length,
-                  c->output_length, c->feature_length, c->output_id, c->product);
+                  c->output_length, c->feature_length, c->output_id,
+                  c->bluetooth ? L" bluetooth" : L"", c->product);
         write_line(line);
     }
     HeapFree(GetProcessHeap(), 0, collections);
@@ -46,7 +49,7 @@ void write_report(HANDLE output, BOOL detailed)
         return;
     destination = output;
     if (detailed) {
-        write_line(L"Pulsium 1.1.0");
+        write_line(L"Pulsium 1.2.0");
         write_collections();
         write_line(L"[I/O]");
         hid_set_trace(write_line);
