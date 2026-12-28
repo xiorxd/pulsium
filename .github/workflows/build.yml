@@ -72,6 +72,10 @@ jobs:
             $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
             [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
             $image.Save("$pwd\$name.png")
+            $corner = New-Object System.Drawing.Rectangle ($area.Width - 560), ($area.Height - 340), 560, 340
+            $stream = New-Object System.IO.MemoryStream
+            $image.Clone($corner, $image.PixelFormat).Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
+            "$name.png base64 $([Convert]::ToBase64String($stream.ToArray()))"
           }
           if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer }
           Start-Sleep 5
@@ -79,7 +83,7 @@ jobs:
           Start-Sleep 5
           Capture taskbar
           $bar = [Native.User]::FindWindowW("Shell_TrayWnd", $null)
-          $widget = [Native.User]::FindWindowExW($bar, [IntPtr]::Zero, "PulsiumTaskbarWidget", $null)
+          $widget = [Native.User]::FindWindowExW($bar, [IntPtr]::Zero, "PulsiumTaskbarWidget", "Pulsium")
           "Taskbar $bar, widget $widget"
           [void][Native.User]::PostMessageW($widget, 0x0202, [IntPtr]::Zero, [IntPtr]::Zero)
           Start-Sleep 2
