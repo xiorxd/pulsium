@@ -22,6 +22,7 @@ typedef struct {
     unsigned failed_scan;
     BOOL known;
     BOOL answered;
+    uint16_t model;
     Reading reading;
 } Remembered;
 
@@ -87,7 +88,8 @@ static void enter_app_mode(HidPort *port)
             ;
 }
 
-static BOOL read_device(const HidCollection *collection, Protocol protocol, Reading *reading)
+static BOOL read_device(const HidCollection *collection, Protocol protocol, Remembered *memory,
+                        Reading *reading)
 {
     HidPort port;
     BOOL answered = FALSE;
@@ -103,6 +105,9 @@ static BOOL read_device(const HidCollection *collection, Protocol protocol, Read
         if (answered && protocol_has_step(protocol, STEP_CHARGING) &&
             exchange(&port, protocol, STEP_CHARGING, 1, &cable) == REPLY_VALID)
             reading->charging = cable.charging;
+        if (answered && !memory->model && protocol_has_step(protocol, STEP_MODEL) &&
+            exchange(&port, protocol, STEP_MODEL, ATTEMPTS, &cable) == REPLY_VALID)
+            memory->model = cable.model;
 
         if (protocol_has_step(protocol, STEP_REMOTE_OFF))
             exchange(&port, protocol, STEP_REMOTE_OFF, 1, &cable);
@@ -178,7 +183,7 @@ static Reply ask(HidPort *port, const Probe *probe, int attempts, Reading *readi
     return reply;
 }
 
-static BOOL run_probe(HidPort *port, const Probe *probe, Reading *reading)
+static BOOL run_probe(HidPort *port, const Probe *probe, Remembered *memory, Reading *reading)
 {
     Reading extra = {0};
 
@@ -188,6 +193,8 @@ static BOOL run_probe(HidPort *port, const Probe *probe, Reading *reading)
         return FALSE;
     if (probe->charge && ask(port, probe->charge, 1, &extra) == REPLY_VALID)
         reading->charging = extra.charging;
+    if (probe->identify && !memory->model && ask(port, probe->identify, 1, &extra) == REPLY_VALID)
+        memory->model = extra.model;
     return TRUE;
 }
 
@@ -199,9 +206,9 @@ static BOOL read_probed(const HidCollection *collection, const Model *model, Rem
 
     if (hid_open(&port, collection)) {
         if (memory->probe)
-            answered = run_probe(&port, memory->probe, reading);
+            answered = run_probe(&port, memory->probe, memory, reading);
         for (const Probe *p = memory->probe ? NULL : model->probe; p && !answered; p = p->fallback) {
-            answered = run_probe(&port, p, reading);
+            answered = run_probe(&port, p, memory, reading);
             if (answered)
                 memory->probe = p;
         }
@@ -250,9 +257,13 @@ static BOOL read_receiver(const HidCollection *collection, const Model *model, R
         *reading = memory->reading;
         return memory->answered;
     }
+    if (!memory->answered)
+        memory->model = 0;
     memory->answered = model->protocol == PROTOCOL_PROBE
                            ? read_probed(collection, model, memory, reading)
-                           : read_device(collection, model->protocol, reading);
+                           : read_device(collection, model->protocol, memory, reading);
+    if (reading->model)
+        memory->model = reading->model;
     if (memory->answered) {
         memory->known = TRUE;
         lstrcpynW(memory->path, collection->path, MAX_PATH);
@@ -287,11 +298,14 @@ static DeviceKind kind_of(const HidCollection *collection, const Model *model)
 
 static BOOL is_generic_word(const wchar_t *word)
 {
+    static const wchar_t dongle[] = L"dongle";
     static const wchar_t *const generic[] = {
         L"Dongle", L"Receiver", L"Wireless", L"2.4G", L"2.4GHz", L"2.4", L"USB", L"Mouse",
         L"Keyboard", L"Gaming", L"Device", L"HID", L"1K", L"4K", L"8K", L"Nano", L"NK", L"SLIPSTREAM", L"LIGHTSPEED"
     };
 
+    if (CompareStringOrdinal(word, min(lstrlenW(word), 6), dongle, 6, TRUE) == CSTR_EQUAL)
+        return TRUE;
     for (int i = 0; i < (int)ARRAYSIZE(generic); i++)
         if (!lstrcmpiW(word, generic[i]))
             return TRUE;
@@ -327,6 +341,39 @@ static void device_name(const HidCollection *collection, const Model *model, Dev
     if (used)
         name[used++] = L' ';
     lstrcpynW(name + used, model_name, NAME_CHARS - used);
+}
+
+static NameTable name_table(const Model *model)
+{
+    switch (model->protocol) {
+    case PROTOCOL_COMPX:
+        return NAMES_COMPX;
+    case PROTOCOL_ATK_NORDIC54:
+        return NAMES_NEARLINK;
+    case PROTOCOL_MCHOSE_FEATURE:
+    case PROTOCOL_MCHOSE_V3:
+        return NAMES_MCHOSE;
+    default:
+        return model->names;
+    }
+}
+
+static void resolve_name(const HidCollection *collection, const Model *model,
+                         const Remembered *memory, DeviceKind kind, wchar_t name[NAME_CHARS])
+{
+    NameTable table = name_table(model);
+    const char *found = find_model_name(table, memory->model);
+    int used = 0;
+
+    if (!found && table == model->names)
+        found = find_model_name(table, collection->product_id);
+    if (!found) {
+        device_name(collection, model, kind, name);
+        return;
+    }
+    if (table != NAMES_COMPX && table != NAMES_NEARLINK && model->brand)
+        used = wsprintfW(name, L"%s ", model->brand);
+    MultiByteToWideChar(CP_UTF8, 0, found, -1, name + used, NAME_CHARS - used);
 }
 
 static BOOL already_answered(const DeviceList *list, int first, const wchar_t *id)
@@ -380,7 +427,7 @@ static void scan_model(DeviceList *list, const HidCollections *collections, HidC
         return;
 
     hid_read_product(collection);
-    device_name(collection, model, kind_of(collection, model), name);
+    resolve_name(collection, model, memory, kind_of(collection, model), name);
     device = add_device(list, id, name);
     if (!device)
         return;

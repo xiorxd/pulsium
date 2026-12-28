@@ -19,6 +19,8 @@ bool protocol_has_step(Protocol protocol, Step step)
     case STEP_CHARGING:
         return protocol == PROTOCOL_ATK_NORDIC54 ||
                (protocol >= PROTOCOL_RAZER_MEDIATEK && protocol <= PROTOCOL_RAZER_FEATURE);
+    case STEP_MODEL:
+        return protocol == PROTOCOL_COMPX || protocol == PROTOCOL_ATK_NORDIC54;
     default:
         return protocol == PROTOCOL_RAZER_AIROHA || protocol == PROTOCOL_RAZER_YSTECH ||
                protocol == PROTOCOL_RAZER_MACRONIX;
@@ -102,9 +104,18 @@ int build_request(Protocol protocol, Step step, uint8_t out[VENDOR_REPORT])
 
     switch (protocol) {
     case PROTOCOL_COMPX:
+        if (step == STEP_MODEL) {
+            out[16] = 0x3D;
+            return REQUEST(17, 0x08, 0x10);
+        }
         out[16] = 0x49;
         return REQUEST(17, 0x08, 0x04);
     case PROTOCOL_ATK_NORDIC54:
+        if (step == STEP_MODEL) {
+            REQUEST(0, 0x08, 0x00, 0x72, 0x08, 0x00, 0x01, 0x4A, 0x06);
+            out[1] = sum_range(out, 2, 7);
+            return 64;
+        }
         REQUEST(0, 0x08, 0x00, 0x72, 0x02, 0x00, 0x01, 0x07, 0x01);
         if (step == STEP_CHARGING)
             out[6] = 0x0F;
@@ -175,7 +186,14 @@ static Reply parse_mchose_feature(const uint8_t *r, int length, Reading *reading
     charge = r[12] ^ 0xFF;
     if (!vendor)
         return REPLY_IGNORED;
+    reading->model = (uint16_t)((r[4] ^ 0xFF) | (r[5] ^ 0xFF) << 8);
     return accept(reading, STEP_BATTERY, level, charge);
+}
+
+static Reply accept_model(Reading *reading, uint8_t customer, uint8_t model)
+{
+    reading->model = (uint16_t)(customer << 8 | model);
+    return reading->model ? REPLY_VALID : REPLY_IGNORED;
 }
 
 static Reply parse_airoha(Step step, const uint8_t *r, int length, Reading *reading)
@@ -200,11 +218,18 @@ Reply parse_reply(Protocol protocol, Step step, const uint8_t *r, int length, Re
 {
     switch (protocol) {
     case PROTOCOL_COMPX:
+        if (step == STEP_MODEL)
+            return length >= 17 && r[0] == 0x08 && r[1] == 0x10 && !r[2] && r[5] >= 2 &&
+                           sum_range(r, 0, 16) == 0x55
+                       ? accept_model(reading, r[6], r[7]) : REPLY_IGNORED;
         if (length < 17 || r[0] != 0x08 || r[1] != 0x04 || r[2] || r[5] < 2 ||
             sum_range(r, 0, 16) != 0x55)
             return REPLY_IGNORED;
         return accept(reading, step, r[6], r[7]);
     case PROTOCOL_ATK_NORDIC54:
+        if (step == STEP_MODEL)
+            return length >= 13 && r[0] == 0x08 && r[1] == 0x72 && r[5] == 0x4A && r[6] >= 6
+                       ? accept_model(reading, r[8], r[9]) : REPLY_IGNORED;
         if (length < 8 || r[0] != 0x08 || r[1] != 0x72 ||
             r[5] != (step == STEP_CHARGING ? 0x0F : 0x07))
             return REPLY_IGNORED;
@@ -224,6 +249,7 @@ Reply parse_reply(Protocol protocol, Step step, const uint8_t *r, int length, Re
     case PROTOCOL_MCHOSE_V3:
         if (length < 21 || r[0] != 0x4D || r[3] < 13 || r[4] != 0x00 || r[5] != 0x09)
             return REPLY_IGNORED;
+        reading->model = (uint16_t)(r[10] | r[11] << 8);
         return r[18] ? accept(reading, step, r[20], r[19]) : REPLY_ASLEEP;
     case PROTOCOL_MCHOSE_KEYBOARD_V3:
         if (length < 10 || r[0] != 0x4D || r[3] != 2 || r[4] != 0x04 || r[5] != 0x09 || r[8] > 2)

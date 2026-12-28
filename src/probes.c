@@ -94,9 +94,14 @@ static const Probe corsair_wireless_charge = {
     REQUEST(0x00, 0x09, 0x02, 0x10), MATCH({0, 0x01}, {1, 0x02}, {2, 0x00}, {4, 0x00}),
     .charging = {3, TEST_EQUAL, 1},
 };
+static const Probe corsair_wireless_model = {
+    REQUEST(0x00, 0x09, 0x02, 0x12), MATCH({0, 0x01}, {1, 0x02}, {2, 0x00}, {5, 0x00}), .level = 3,
+    .scale = SCALE_MODEL_LE,
+};
 const Probe corsair_wireless = {
     REQUEST(0x00, 0x09, 0x02, 0x0F), MATCH({0, 0x01}, {1, 0x02}, {2, 0x00}), .level = 3,
     .scale = SCALE_TENTHS, .charge = &corsair_wireless_charge,
+    .identify = &corsair_wireless_model,
 };
 static const Probe corsair_cable_charge = {
     REQUEST(0x00, 0x08, 0x02, 0x10), MATCH({0, 0x00}, {1, 0x02}, {2, 0x00}, {4, 0x00}),
@@ -229,6 +234,15 @@ const Probe asus_keyboard_numbered = {
     .scale = SCALE_PERCENT, .charging = {9, TEST_EQUAL, 1},
 };
 
+static const Probe aurora_shared_model = {
+    .transport = SEND_FEATURE, REQUEST(0x00, 0x00, 0x00, 0x01, 0x06, 0x00, 0x8B, 0x02),
+    MATCH({1, 0xA1}, {6, 0x8B}, {9, 0x37}, {10, 0xB0}), .level = 11, .scale = SCALE_MODEL_BE,
+};
+const Probe aurora_shared = {
+    .transport = SEND_FEATURE, REQUEST(0x00, 0x00, 0x00, 0x02, 0x02, 0x00, 0x83),
+    MATCH({1, 0xA1}, {6, 0x83}), .level = 8, .scale = SCALE_PERCENT, .charging = {7, TEST_NONZERO},
+    .identify = &aurora_shared_model,
+};
 const Probe aurora_mouse = {
     .transport = SEND_FEATURE, REQUEST(0x00, 0x00, 0x00, 0x02, 0x02, 0x00, 0x83),
     MATCH({1, 0xA1}, {6, 0x83}), .level = 8, .scale = SCALE_PERCENT, .charging = {7, TEST_NONZERO},

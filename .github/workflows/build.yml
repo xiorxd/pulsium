@@ -84,6 +84,21 @@ jobs:
           [void][Native.User]::PostMessageW($widget, 0x0202, [IntPtr]::Zero, [IntPtr]::Zero)
           Start-Sleep 2
           Capture menu
+          [void][Native.User]::PostMessageW([Native.User]::FindWindowW("PulsiumWindow", "Pulsium"), 0x001F, [IntPtr]::Zero, [IntPtr]::Zero)
+          Start-Sleep 1
+          1..6 | ForEach-Object { Start-Process notepad }
+          Start-Sleep 2
+          $settings = Start-Process .\preview.exe -ArgumentList '--settings' -PassThru
+          Start-Sleep 4
+          $window = [Native.User]::FindWindowW("PulsiumCustomize", [NullString]::Value)
+          foreach ($page in 0..4) {
+            [void][Native.User]::PostMessageW($window, 0x0111, [IntPtr](100 + $page), [IntPtr]::Zero)
+            Start-Sleep 1
+            Capture "customize$page"
+          }
+          $settings.Refresh()
+          "Customize window open: $(-not $settings.HasExited), private memory: {0:N0} KB" -f ($settings.PrivateMemorySize64 / 1KB)
+          if (-not $settings.CloseMainWindow() -or -not $settings.WaitForExit(5000)) { exit 1 }
           if ($widget -eq [IntPtr]::Zero) { exit 1 }
       - if: always()
         uses: actions/upload-artifact@v7

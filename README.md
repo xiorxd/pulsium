@@ -8,6 +8,7 @@ Pulsium; kablosuz fare, klavye, kulaklık ve oyun kolunun pil seviyesini ve bağ
 
 - Her cihazın simgesi ve pil yüzdesi doğrudan görev çubuğunda durur.
 - Tıklayınca tüm cihazların listesi ve ayarlar açılır.
+- Biçimi, boyutu, renkleri, cihaz sırası ve adları özelleştirilebilir.
 - Pil azaldığında bir kez bildirim gönderir.
 - Tek bir küçük `.exe` dosyasıdır. Kurulum, yönetici yetkisi ve ek çalışma zamanı gerektirmez.
 - İnternete bağlanmaz, veri toplamaz.
@@ -17,6 +18,7 @@ Pulsium; kablosuz fare, klavye, kulaklık ve oyun kolunun pil seviyesini ve bağ
 - [Desteklenen cihazlar](#desteklenen-cihazlar)
 - [Kurulum](#kurulum)
 - [Kullanım](#kullanım)
+- [Özelleştirme](#özelleştirme)
 - [Ayarlar](#ayarlar)
 - [Kaynak tüketimi](#kaynak-tüketimi)
 - [Sorun giderme](#sorun-giderme)
@@ -123,12 +125,12 @@ Her cihaz, türünü belirten bir simge (fare, klavye, kulaklık, oyun kolu) ve 
 | Görünüm | Anlamı |
 | --- | --- |
 | Beyaz (açık temada siyah) | Bağlı |
-| Kırmızı | Pil %20 veya altında |
-| Yeşil ve `+` | Şarj oluyor |
+| Kırmızı | Pil azaldı (varsayılan sınır %20) |
+| Yeşil ve şimşek | Şarj oluyor |
 | Soluk | Uykuda veya kapalı; yanındaki yüzde bilinen son değerdir |
 | `–` | Pil bilgisi yok |
 
-En fazla sekiz cihaz gösterilir. Bağlı olmayan Bluetooth cihazları yalnızca menüde listelenir. Göstergeyi menüdeki **Görev çubuğunda göster** seçeneğiyle kapatabilirsiniz. Görev çubuğu açık pencerelerle tamamen dolarsa gösterge son düğmelerin üzerine gelebilir.
+En fazla sekiz cihaz gösterilir. Bağlı olmayan Bluetooth cihazları yalnızca menüde listelenir. Göstergeyi menüdeki **Görev çubuğunda göster** seçeneğiyle kapatabilirsiniz. Windows 10'da pencere düğmeleri göstergeye yer açacak şekilde daraltılır; Windows 11'de görev çubuğu tamamen dolarsa gösterge son düğmelerin üzerine gelebilir.
 
 ### Bildirim alanı simgesi
 
@@ -155,6 +157,7 @@ Göstergeye veya simgeye tıklayın:
   ───────────────────────────────
 ✓ En düşük pili göster
   Şimdi yenile
+  Özelleştir…
   ───────────────────────────────
   Düşük pil uyarısı               ▸
   Yenileme aralığı                ▸
@@ -170,7 +173,7 @@ Göstergeye veya simgeye tıklayın:
 - `~` işareti değerin yaklaşık olduğunu belirtir. Bu cihazlar kesin yüzde yerine seviye veya voltaj bildirir.
 - USB alıcısı takılı olup yanıt vermeyen cihazlar "Uykuda veya kapalı" görünür. Cihazı kullanıp "Şimdi yenile"ye tıklamanız yeterlidir.
 
-Menü, Windows'un dili Türkçeyse Türkçe, değilse İngilizce açılır.
+Menü, Windows'un dili Türkçeyse Türkçe, değilse İngilizce açılır. Dili özelleştirme penceresinden sabitleyebilirsiniz.
 
 ### Bildirimler
 
@@ -188,6 +191,38 @@ Cihazları simge açmadan bir dosyaya yazdırabilirsiniz:
 Start-Process .\pulsium.exe -ArgumentList '--list' -RedirectStandardOutput cihazlar.txt -Wait
 ```
 
+## Özelleştirme
+
+Menüden **Özelleştir…** seçeneğine tıklayın. Program zaten çalışırken `pulsium.exe` dosyasını yeniden açmak da aynı pencereyi getirir.
+
+![Özelleştirme penceresi](docs/customize.png)
+
+Her değişiklik üstteki önizlemede ve görev çubuğunda anında görünür, kendiliğinden kaydedilir. Pencere Windows'un açık veya koyu temasına uyar ve klavyeyle de kullanılabilir.
+
+| Bölüm | Neler değişir |
+| --- | --- |
+| Görünüm | Biçim (yüzde, pil, halka, yalnız yazı, yalnız simge), simge ve yazı boyutu, yazı kalınlığı, cihazlar arası boşluk, saate uzaklık, arka plan ile yoğunluğu ve köşeleri |
+| İçerik | Cihaz adları, adın yeri ve uzunluğu, yüzde işareti, şarj işareti, ayırıcı çizgiler, uykudaki cihazların gizlenmesi veya soluklaştırılması |
+| Renkler | Sade veya pil seviyesine göre renk düzeni, rengin nereye uygulanacağı, altı ayrı renk, düşük ve orta pil sınırları |
+| Cihazlar | Cihazı gizleme, yeniden adlandırma, simgesini ve sırasını değiştirme. Adı boş bırakmak özgün adı geri getirir |
+| Genel | Otomatik başlatma, pil uyarıları, yenileme aralığı, dil, tanılama raporu, görünümü sıfırlama |
+
+![Cihazlar bölümü](docs/devices.png)
+
+Renk seçmediğiniz sürece renkler Windows temasına uyar. Görev çubuğunda yer kalmazsa cihaz adları önce kısaltılır, sonra gizlenir.
+
+Pencere ayrı bir süreçte çalışır. Kapattığınızda kullandığı bellek tamamen geri verilir.
+
+### Cihaz adları
+
+Pulsium önce cihazın gerçek modelini öğrenmeye çalışır:
+
+- **Bluetooth ve Logitech:** adı cihazın kendisi bildirir.
+- **ATK, VXE, VGN, Pulsar, LAMZU, MCHOSE, Corsair:** alıcıya bağlı farenin model numarası sorulur ve bilinen modellerin listesinden adı bulunur. Böylece `Wireless mouse 8k dongle-L` yerine farenin adı görünür.
+- **Diğerleri:** alıcının bildirdiği ad kullanılır.
+
+Listede olmayan bir model "ATK Fare" gibi genel bir adla görünür; **Cihazlar** bölümünden istediğiniz adı verebilirsiniz.
+
 ## Ayarlar
 
 | Ayar | Seçenekler | Varsayılan |
@@ -196,6 +231,8 @@ Start-Process .\pulsium.exe -ArgumentList '--list' -RedirectStandardOutput cihaz
 | Yenileme aralığı | 1, 5, 15, 30 dakika | 5 dakika |
 | Görev çubuğunda göster | Açık, kapalı | Açık |
 | Windows ile başlat | Açık, kapalı | Kapalı |
+| Şarj dolunca bildir | Açık, kapalı | Kapalı |
+| Dil | Otomatik, Türkçe, English | Otomatik |
 
 Ayarlar `HKEY_CURRENT_USER\Software\Pulsium` altında saklanır. Bilgisayara takılan alıcılar ve Bluetooth bağlantıları yenileme aralığını beklemeden, birkaç saniye içinde fark edilir. Alıcısı takılı bir cihazın açılıp kapanması ise bir sonraki yenilemede görünür. Razer cihazlara, bağlantıları etkilenmesin diye dakikada en fazla bir kez sorgu gönderilir.
 
@@ -210,7 +247,7 @@ GitHub Actions üzerindeki Windows makinesinde, kablosuz cihaz bağlı değilken
 
 | Ölçüm | Değer |
 | --- | --- |
-| Dosya boyutu | yaklaşık 145 KB |
+| Dosya boyutu | yaklaşık 260 KB |
 | Özel bellek | 2,8 MB |
 | Çalışma kümesi (paylaşılan Windows kitaplıkları dahil) | 14,1 MB |
 | 20 saniye boştayken işlemci süresi | 0 ms |
@@ -219,7 +256,7 @@ Daha da az tüketim için yenileme aralığını 15 veya 30 dakika yapın.
 
 ## Sorun giderme
 
-**Gösterge görünmüyor.** `^` menüsündeki Pulsium simgesine tıklayıp **Görev çubuğunda göster** seçeneğinin işaretli olduğundan emin olun. Program zaten çalışıyorsa ikinci kez açmak yeni simge oluşturmaz.
+**Gösterge görünmüyor.** `^` menüsündeki Pulsium simgesine tıklayıp **Görev çubuğunda göster** seçeneğinin işaretli olduğundan emin olun. Menüye ulaşamıyorsanız `pulsium.exe` dosyasını yeniden açın; özelleştirme penceresi gelir.
 
 **Cihazım listede yok.** Cihazın [desteklenenler](#desteklenen-cihazlar) arasında olduğundan emin olun, cihazı uyandırın ve "Şimdi yenile"ye tıklayın.
 
@@ -239,7 +276,7 @@ Sorun sürüyorsa cihazı uyandırıp **Tanılama raporu** alın; raporu ve ciha
 4. Ayarları da silmek için PowerShell'de şu komutu çalıştırın:
 
 ```powershell
-Remove-Item HKCU:\Software\Pulsium
+Remove-Item HKCU:\Software\Pulsium -Recurse
 ```
 
 ## Kaynaktan derleme
@@ -281,7 +318,7 @@ make
 `v` ile başlayan bir etiket gönderildiğinde GitHub Actions programı derler ve Releases sayfasına ekler:
 
 ```bash
-git tag v1.2.0 && git push origin v1.2.0
+git tag v1.3.0 && git push origin v1.3.0
 ```
 
 ## Katkıda bulunma
@@ -291,6 +328,9 @@ git tag v1.2.0 && git push origin v1.2.0
 | `src/main.c` | Simge, menü, bildirimler ve olaylar |
 | `src/bluetooth.c` | Bluetooth cihazları |
 | `src/widget.c` | Görev çubuğu göstergesi |
+| `src/bar.c`, `src/paint.c` | Göstergenin yerleşimi ve çizimi |
+| `src/customize.c` | Özelleştirme penceresi |
+| `src/names.c` | Bilinen modellerin adları |
 | `src/hid.c` | USB alıcılarını bulma ve okuma |
 | `src/models.c` | Desteklenen cihazların listesi |
 | `src/probes.c`, `src/probe.c` | Cihaz ailelerinin istek ve yanıt tanımları |
@@ -307,7 +347,7 @@ Yeni bir model çoğu zaman `src/models.c` tablosuna ürün kimliğini eklemekle
 
 ## Teşekkür
 
-Protokol bilgileri şu projelerin belgelerinden derlenmiştir: [ATK_tray](https://github.com/Fan4Metal/ATK_tray), [atk-battery-tray](https://github.com/su1073033508-ops/atk-battery-tray), [ampere](https://github.com/crian/ampere), [mchose-battery-tray](https://github.com/marsuyone/mchose-battery-tray), [mchose-linux](https://github.com/alexfrih/mchose-linux), [HaloBattery](https://github.com/HeyOkay/HaloBattery), [myfinder-device-battery](https://github.com/wushuai0802/myfinder-device-battery), [HeadsetControl](https://github.com/Sapd/HeadsetControl), [rivalcfg](https://github.com/flozz/rivalcfg), [OpenRazer](https://github.com/openrazer/openrazer), [blackshark-linux](https://github.com/everyoneexe/blackshark-linux), [barracuda-x-battery](https://github.com/nightdevx/barracuda-x-battery), [razer-blackshark-v2-hyperspeed-webhid](https://github.com/justik13/razer-blackshark-v2-hyperspeed-webhid).
+Protokol bilgileri şu projelerin belgelerinden derlenmiştir: [ATK_tray](https://github.com/Fan4Metal/ATK_tray), [atk-battery-tray](https://github.com/su1073033508-ops/atk-battery-tray), [ampere](https://github.com/crian/ampere), [mchose-battery-tray](https://github.com/marsuyone/mchose-battery-tray), [mchose-linux](https://github.com/alexfrih/mchose-linux), [HaloBattery](https://github.com/HeyOkay/HaloBattery), [myfinder-device-battery](https://github.com/wushuai0802/myfinder-device-battery), [HeadsetControl](https://github.com/Sapd/HeadsetControl), [mouse-protocol](https://github.com/OpenMouse-Project/mouse-protocol), [rivalcfg](https://github.com/flozz/rivalcfg), [OpenRazer](https://github.com/openrazer/openrazer), [blackshark-linux](https://github.com/everyoneexe/blackshark-linux), [barracuda-x-battery](https://github.com/nightdevx/barracuda-x-battery), [razer-blackshark-v2-hyperspeed-webhid](https://github.com/justik13/razer-blackshark-v2-hyperspeed-webhid).
 
 ## Lisans
 

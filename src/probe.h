@@ -30,7 +30,9 @@ typedef enum {
     SCALE_SONY,
     SCALE_NINTENDO,
     SCALE_MILLIVOLTS_BE,
-    SCALE_MILLIVOLTS_LE
+    SCALE_MILLIVOLTS_LE,
+    SCALE_MODEL_LE,
+    SCALE_MODEL_BE
 } Scale;
 
 typedef enum {
@@ -69,6 +71,7 @@ typedef struct Probe {
     uint16_t timeout_ms;
     const struct Probe *link;
     const struct Probe *charge;
+    const struct Probe *identify;
     const struct Probe *alternative;
     const struct Probe *fallback;
 } Probe;

@@ -25,6 +25,7 @@ extern const Probe attack_shark_x6;
 extern const Probe audeze_maxwell;
 extern const Probe aula_keyboard;
 extern const Probe aurora_mouse;
+extern const Probe aurora_shared;
 extern const Probe cloud_2;
 extern const Probe cloud_2_kingston;
 extern const Probe cloud_3;

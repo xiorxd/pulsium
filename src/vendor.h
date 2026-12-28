@@ -29,6 +29,7 @@ typedef enum {
 typedef enum {
     STEP_BATTERY,
     STEP_CHARGING,
+    STEP_MODEL,
     STEP_REMOTE_ON,
     STEP_REMOTE_OFF
 } Step;
@@ -42,6 +43,7 @@ typedef enum {
 typedef struct {
     int percent;
     bool charging;
+    uint16_t model;
 } Reading;
 
 bool protocol_uses_feature(Protocol protocol);

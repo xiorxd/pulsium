@@ -1,206 +1,105 @@
 #include "widget.h"
-#include "text.h"
+#include "bar.h"
 
-#define MAX_ITEMS 8
-#define ITEM_GAP 12
-#define EDGE_GAP 8
-#define GLYPH_GAP 4
-#define LOW_PERCENT 20
-
-typedef struct {
-    wchar_t glyph[2];
-    wchar_t label[24];
-    DWORD color;
-    DWORD opacity;
-    int glyph_width;
-    int width;
-    RECT area;
-} Item;
+#define MINIMUM_TASKS_WIDTH 150
+#define RESERVE_WINDOW_MS 1000
+#define RESERVE_LIMIT 10
 
 static HWND widget, notify_target;
 static UINT notify_message;
 static HWINEVENTHOOK location_hook;
 static SIZE widget_size;
+static int widget_offset;
 static POINT widget_position;
-static HWND taskbar, tray;
+static HWND taskbar, tray, tasks;
 
-static BOOL light_theme(void)
+static int available_width(UINT dpi)
 {
-    DWORD value = 0, size = sizeof value;
+    RECT notify, buttons;
+    POINT left = {0, 0};
 
-    RegGetValueW(HKEY_CURRENT_USER,
-                 L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-                 L"SystemUsesLightTheme", RRF_RT_REG_DWORD, NULL, &value, &size);
-    return value != 0;
+    if (!tray || !GetWindowRect(tray, &notify))
+        return 0;
+    if (tasks && GetWindowRect(tasks, &buttons))
+        left.x = buttons.left + MulDiv(MINIMUM_TASKS_WIDTH, dpi, 96);
+    else
+        left.x = notify.left / 2;
+    return notify.left - left.x;
 }
 
-static wchar_t glyph_for(DeviceKind kind)
+static void draw(const DeviceList *devices, const Settings *preferred)
 {
-    switch (kind) {
-    case KIND_MOUSE:
-        return 0xE962;
-    case KIND_KEYBOARD:
-        return 0xE765;
-    case KIND_HEADSET:
-        return 0xE7F6;
-    case KIND_GAMEPAD:
-        return 0xE7FC;
-    default:
-        return 0xE702;
-    }
-}
-
-static int collect_items(const DeviceList *devices, Item items[MAX_ITEMS])
-{
-    BOOL light = light_theme();
-    int count = 0;
-
-    for (int i = 0; i < devices->count && count < MAX_ITEMS; i++) {
-        const Device *device = &devices->items[i];
-        Item *item = &items[count];
-
-        if (!device->connected && !device->has_receiver)
-            continue;
-        ZeroMemory(item, sizeof *item);
-        item->glyph[0] = glyph_for(device->kind);
-        item->color = light ? 0x000000 : 0xFFFFFF;
-        item->opacity = device->connected ? 255 : 120;
-        if (device->battery == BATTERY_UNKNOWN)
-            lstrcpyW(item->label, device->charging ? L"+" : L"–");
-        else
-            format_percent(device->battery, item->label);
-        if (device->connected && device->charging) {
-            item->color = light ? 0x0F7B0F : 0x6CCB5F;
-            if (device->battery != BATTERY_UNKNOWN)
-                lstrcatW(item->label, L"+");
-        } else if (device->connected && device->battery != BATTERY_UNKNOWN &&
-                   device->battery <= LOW_PERCENT) {
-            item->color = light ? 0xC42B1C : 0xFF7B70;
-        }
-        count++;
-    }
-    if (!count) {
-        ZeroMemory(items, sizeof *items);
-        items[0].glyph[0] = 0xE996;
-        lstrcpyW(items[0].label, L"–");
-        items[0].color = light ? 0x000000 : 0xFFFFFF;
-        items[0].opacity = 120;
-        count = 1;
-    }
-    return count;
-}
-
-static int measure(HDC dc, HFONT font, const wchar_t *string)
-{
-    SIZE extent;
-
-    SelectObject(dc, font);
-    GetTextExtentPoint32W(dc, string, lstrlenW(string), &extent);
-    return extent.cx;
-}
-
-static SIZE arrange(HDC dc, HFONT glyph_font, HFONT text_font, Item *items, int count,
-                    SIZE bar, UINT dpi)
-{
-    BOOL vertical = bar.cy > bar.cx;
-    int edge = MulDiv(EDGE_GAP, dpi, 96), gap = MulDiv(ITEM_GAP, dpi, 96);
-    int spacing = MulDiv(GLYPH_GAP, dpi, 96), row = MulDiv(24, dpi, 96);
-    SIZE size = {vertical ? bar.cx : edge, vertical ? row * count : bar.cy};
-
-    for (int i = 0; i < count; i++) {
-        Item *item = &items[i];
-        item->glyph_width = measure(dc, glyph_font, item->glyph) + spacing;
-        item->width = item->glyph_width + measure(dc, text_font, item->label);
-        if (vertical) {
-            int left = max(0, (bar.cx - item->width) / 2);
-            SetRect(&item->area, left, row * i, bar.cx, row * (i + 1));
-        } else {
-            SetRect(&item->area, size.cx, 0, size.cx + item->width, bar.cy);
-            size.cx += item->width + (i + 1 < count ? gap : edge);
-        }
-    }
-    return size;
-}
-
-static void draw_item(HDC dc, HFONT glyph_font, HFONT text_font, const Item *item)
-{
-    const UINT format = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP;
-    RECT area = item->area;
-
-    SelectObject(dc, glyph_font);
-    DrawTextW(dc, item->glyph, 1, &area, format);
-    area.left += item->glyph_width;
-    SelectObject(dc, text_font);
-    DrawTextW(dc, item->label, -1, &area, format);
-}
-
-static void colorize(DWORD *pixels, SIZE size, const Item *items, int count)
-{
-    for (int i = 0; i < size.cx * size.cy; i++)
-        pixels[i] = (pixels[i] & 0xFFFFFF) ? pixels[i] | 0xFF000000 : 0x01000000;
-
-    for (int n = 0; n < count; n++) {
-        const Item *item = &items[n];
-        for (int y = item->area.top; y < item->area.bottom; y++) {
-            for (int x = item->area.left; x < min(item->area.right, size.cx); x++) {
-                DWORD *pixel = &pixels[y * size.cx + x];
-                DWORD alpha = (*pixel >> 8 & 0xFF) * item->opacity / 255;
-                DWORD result = max(alpha, 1) << 24;
-                for (int shift = 0; shift <= 16; shift += 8)
-                    result |= (item->color >> shift & 0xFF) * alpha / 255 << shift;
-                *pixel = result;
-            }
-        }
-    }
-}
-
-static HFONT create_font(int height, const wchar_t *face)
-{
-    return CreateFontW(-height, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
-                       ANTIALIASED_QUALITY, 0, face);
-}
-
-static void draw(const DeviceList *devices)
-{
-    Item items[MAX_ITEMS];
-    int count = collect_items(devices, items);
-    UINT dpi = GetDpiForWindow(taskbar);
-    HDC dc = CreateCompatibleDC(NULL);
-    HFONT glyph_font = create_font(MulDiv(16, dpi, 96), L"Segoe MDL2 Assets");
-    HFONT text_font = create_font(MulDiv(12, dpi, 96), L"Segoe UI");
-    HGDIOBJ original_font = SelectObject(dc, text_font);
-    BITMAPINFO info = {.bmiHeader = {sizeof(BITMAPINFOHEADER), 0, 0, 1, 32, BI_RGB}};
+    Settings fitted = *preferred;
+    const Settings *settings = &fitted;
     BLENDFUNCTION blend = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    UINT dpi = GetDpiForWindow(taskbar);
     POINT origin = {0, 0};
-    HBITMAP bitmap;
-    DWORD *pixels;
+    Canvas canvas;
+    RECT area;
+    SIZE size;
+
+    GetClientRect(taskbar, &area);
+    size.cx = area.right;
+    size.cy = area.bottom;
+    widget_size = bar_measure(devices, settings, size, dpi);
+    while (size.cx > size.cy && fitted.show_names && widget_size.cx > available_width(dpi)) {
+        if (fitted.name_length > 6)
+            fitted.name_length -= 2;
+        else
+            fitted.show_names = FALSE;
+        widget_size = bar_measure(devices, settings, size, dpi);
+    }
+    widget_offset = MulDiv((int)settings->offset, dpi, 96);
+    if (!canvas_create(&canvas, widget_size.cx, widget_size.cy))
+        return;
+    canvas_clear(&canvas, 0, 1);
+    bar_draw(&canvas, origin, devices, settings, size, dpi);
+    GdiFlush();
+    UpdateLayeredWindow(widget, NULL, NULL, &widget_size, canvas.dc, &origin, 0, &blend, ULW_ALPHA);
+    canvas_destroy(&canvas);
+}
+
+static void resize_tasks(int right)
+{
+    RECT area;
+    POINT edge = {right, 0};
+
+    if (!tasks || !GetWindowRect(tasks, &area))
+        return;
+    MapWindowPoints(NULL, GetParent(tasks), (POINT *)&area, 2);
+    MapWindowPoints(taskbar, GetParent(tasks), &edge, 1);
+    if (edge.x > area.left && edge.x != area.right)
+        SetWindowPos(tasks, NULL, 0, 0, edge.x - area.left, area.bottom - area.top,
+                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+}
+
+static void reserve_space(void)
+{
+    static ULONGLONG window_start;
+    static int count;
+    ULONGLONG now = GetTickCount64();
     RECT bar;
-    SIZE bar_size;
 
     GetClientRect(taskbar, &bar);
-    bar_size.cx = bar.right;
-    bar_size.cy = bar.bottom;
-    widget_size = arrange(dc, glyph_font, text_font, items, count, bar_size, dpi);
-    info.bmiHeader.biWidth = widget_size.cx;
-    info.bmiHeader.biHeight = -widget_size.cy;
-    bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, (void **)&pixels, NULL, 0);
-
-    if (bitmap) {
-        HGDIOBJ original_bitmap = SelectObject(dc, bitmap);
-        SetTextColor(dc, RGB(255, 255, 255));
-        SetBkMode(dc, TRANSPARENT);
-        for (int i = 0; i < count; i++)
-            draw_item(dc, glyph_font, text_font, &items[i]);
-        GdiFlush();
-        colorize(pixels, widget_size, items, count);
-        UpdateLayeredWindow(widget, NULL, NULL, &widget_size, dc, &origin, 0, &blend, ULW_ALPHA);
-        SelectObject(dc, original_bitmap);
-        DeleteObject(bitmap);
+    if (bar.bottom > bar.right)
+        return;
+    if (now - window_start > RESERVE_WINDOW_MS) {
+        window_start = now;
+        count = 0;
     }
-    SelectObject(dc, original_font);
-    DeleteObject(glyph_font);
-    DeleteObject(text_font);
-    DeleteDC(dc);
+    if (count++ < RESERVE_LIMIT)
+        resize_tasks(widget_position.x);
+}
+
+static void release_space(void)
+{
+    RECT bar, notify;
+
+    if (!IsWindow(taskbar) || !tray || !GetClientRect(taskbar, &bar) || bar.bottom > bar.right ||
+        !GetWindowRect(tray, &notify))
+        return;
+    MapWindowPoints(NULL, taskbar, (POINT *)&notify, 2);
+    resize_tasks(notify.left);
 }
 
 static void place(BOOL force)
@@ -216,15 +115,16 @@ static void place(BOOL force)
 
     if (bar.bottom > bar.right) {
         position.x = 0;
-        position.y = notify.top - widget_size.cy;
+        position.y = max(0, notify.top - widget_size.cy - widget_offset);
     } else {
-        position.x = notify.left - widget_size.cx;
+        position.x = max(0, notify.left - widget_size.cx - widget_offset);
         position.y = 0;
     }
     if (force || position.x != widget_position.x || position.y != widget_position.y)
         SetWindowPos(widget, HWND_TOP, position.x, position.y, widget_size.cx, widget_size.cy,
                      SWP_NOACTIVATE | SWP_SHOWWINDOW);
     widget_position = position;
+    reserve_space();
 }
 
 static void CALLBACK on_location_change(HWINEVENTHOOK hook, DWORD event, HWND hwnd, LONG object,
@@ -235,7 +135,7 @@ static void CALLBACK on_location_change(HWINEVENTHOOK hook, DWORD event, HWND hw
     (void)child;
     (void)thread;
     (void)time;
-    if (widget && object == OBJID_WINDOW && (hwnd == tray || hwnd == taskbar))
+    if (widget && object == OBJID_WINDOW && (hwnd == tray || hwnd == taskbar || hwnd == tasks))
         place(FALSE);
 }
 
@@ -279,6 +179,9 @@ static BOOL create_widget(void)
     if (!taskbar)
         return FALSE;
     tray = FindWindowExW(taskbar, NULL, L"TrayNotifyWnd", NULL);
+    tasks = FindWindowExW(taskbar, NULL, L"ReBarWindow32", NULL);
+    if (tasks)
+        tasks = FindWindowExW(tasks, NULL, L"MSTaskSwWClass", NULL);
     widget = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
                              L"PulsiumTaskbarWidget", L"Pulsium", WS_CHILD | WS_CLIPSIBLINGS,
                              0, 0, 1, 1, taskbar, NULL, instance, NULL);
@@ -290,11 +193,14 @@ static BOOL create_widget(void)
     return TRUE;
 }
 
-void widget_update(HWND owner, UINT click_message, const DeviceList *devices)
+void widget_update(HWND owner, UINT click_message, const DeviceList *devices,
+                   const Settings *settings)
 {
     if (!owner) {
-        if (widget)
+        if (widget) {
             DestroyWindow(widget);
+            release_space();
+        }
         return;
     }
     notify_target = owner;
@@ -303,6 +209,6 @@ void widget_update(HWND owner, UINT click_message, const DeviceList *devices)
         DestroyWindow(widget);
     if (!widget && !create_widget())
         return;
-    draw(devices);
+    draw(devices, settings);
     place(TRUE);
 }

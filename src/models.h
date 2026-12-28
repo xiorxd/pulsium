@@ -3,6 +3,7 @@
 
 #include "device.h"
 #include "hid.h"
+#include "names.h"
 #include "probe.h"
 
 #define VENDOR_RAZER 0x1532
@@ -21,6 +22,7 @@ typedef struct {
     DeviceKind kind;
     const wchar_t *brand;
     const wchar_t *name;
+    NameTable names;
     BYTE slot;
     BOOL quiet;
     BOOL bluetooth;

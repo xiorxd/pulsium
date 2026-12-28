@@ -1,3 +1,4 @@
+#include "names.h"
 #include "vendor.h"
 
 #include <stdio.h>
@@ -42,7 +43,7 @@ static void check_reply(Protocol protocol, Step step, int length, const char *te
                         int percent, bool charging)
 {
     uint8_t bytes[VENDOR_REPORT];
-    Reading reading = {-1, false};
+    Reading reading = {-1, false, 0};
 
     from_hex(text, bytes);
     if (parse_reply(protocol, step, bytes, length, &reading) != expected ||
@@ -56,7 +57,7 @@ static void check_reply(Protocol protocol, Step step, int length, const char *te
 static void check_echo(Protocol protocol, Step step)
 {
     uint8_t request[VENDOR_REPORT];
-    Reading reading = {-1, false};
+    Reading reading = {-1, false, 0};
     int length = build_request(protocol, step, request);
 
     if (parse_reply(protocol, step, request, length, &reading) != REPLY_IGNORED) {
@@ -78,6 +79,37 @@ static void test_atk(void)
     check_request(PROTOCOL_ATK_NORDIC54, STEP_CHARGING, 64, "08 85 72 02 00 01 0f 01 00");
     check_reply(PROTOCOL_ATK_NORDIC54, STEP_BATTERY, 64, "08 72 00 05 00 07 01 2d", REPLY_VALID, 45,
                 false);
+}
+
+static void check_model(Protocol protocol, int length, const char *text, uint16_t model,
+                        const char *name, NameTable table)
+{
+    uint8_t bytes[VENDOR_REPORT];
+    Reading reading = {-1, false, 0};
+    const char *found;
+
+    from_hex(text, bytes);
+    CHECK(parse_reply(protocol, STEP_MODEL, bytes, length, &reading) == REPLY_VALID);
+    CHECK(reading.model == model);
+    found = find_model_name(table, reading.model);
+    CHECK(found && !strcmp(found, name));
+}
+
+static void test_models(void)
+{
+    check_request(PROTOCOL_COMPX, STEP_MODEL, 17,
+                  "08 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 3d");
+    check_model(PROTOCOL_COMPX, 17, "08 10 00 00 00 02 02 53 00 00 00 00 00 00 00 00 e6", 0x0253,
+                "ATK A9 Plus NK", NAMES_COMPX);
+    check_model(PROTOCOL_COMPX, 17, "08 10 00 00 00 03 02 25 2e 00 00 00 00 00 00 00 e5", 0x0225,
+                "ATK F1 Pro Max", NAMES_COMPX);
+    check_model(PROTOCOL_COMPX, 17, "08 10 00 00 00 03 57 1a e4 00 00 00 00 00 00 00 e5", 0x571A,
+                "Pulsar X2N CrazyLight Mini", NAMES_COMPX);
+    check_request(PROTOCOL_ATK_NORDIC54, STEP_MODEL, 64, "08 cb 72 08 00 01 4a 06 00");
+    check_model(PROTOCOL_ATK_NORDIC54, 64, "08 72 00 3a 01 4a 06 00 02 09 00 00 00", 0x0209,
+                "VXE R1 S NK", NAMES_NEARLINK);
+    CHECK(!find_model_name(NAMES_COMPX, 0xFFFF));
+    CHECK(!find_model_name(NAMES_NONE, 1));
 }
 
 static void test_keyboards(void)
@@ -154,11 +186,12 @@ static void test_razer(void)
 int main(void)
 {
     test_atk();
+    test_models();
     test_keyboards();
     test_mchose_mice();
     test_razer();
     for (int protocol = 0; protocol <= PROTOCOL_RAZER_FEATURE; protocol++)
-        for (int step = STEP_BATTERY; step <= STEP_CHARGING; step++)
+        for (int step = STEP_BATTERY; step <= STEP_MODEL; step++)
             if (protocol_has_step(protocol, step))
                 check_echo(protocol, step);
     puts(failures ? "FAILED" : "OK");

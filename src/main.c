@@ -1,3 +1,4 @@
+#include "customize.h"
 #include "device.h"
 #include "icon.h"
 #include "report.h"
@@ -27,6 +28,7 @@ enum {
     CMD_AUTOSTART,
     CMD_WIDGET,
     CMD_REPORT,
+    CMD_CUSTOMIZE,
     CMD_EXIT,
     CMD_ALERT = 100,
     CMD_INTERVAL = 200,
@@ -36,11 +38,11 @@ enum {
 static const DWORD alert_choices[] = {0, 10, 20, 30};
 static const DWORD interval_choices[] = {1, 5, 15, 30};
 
-static HWND window;
+static HWND window, customize_window;
 static UINT taskbar_created;
 static Settings settings;
 static DeviceList devices;
-static DeviceList alerted;
+static DeviceList alerted, filled;
 static BOOL scanned, scanning, rescan;
 static HICON tray_icon;
 static HANDLE radio;
@@ -122,24 +124,39 @@ static void update_tray(DWORD action)
 static void update_display(void)
 {
     update_tray(NIM_MODIFY);
-    widget_update(settings.show_widget ? window : NULL, WM_WIDGET, &devices);
+    widget_update(settings.show_widget ? window : NULL, WM_WIDGET, &devices, &settings);
+    if (customize_window && !IsWindow(customize_window))
+        customize_window = NULL;
 }
 
-static void show_alert(const Device *device)
+static void show_alert(const Device *device, TextId title)
 {
     NOTIFYICONDATAW data = {
         .cbSize = sizeof data,
         .hWnd = window,
         .uID = 1,
         .uFlags = NIF_INFO,
-        .dwInfoFlags = NIIF_WARNING | NIIF_RESPECT_QUIET_TIME,
+        .dwInfoFlags = (title == TEXT_LOW_BATTERY ? NIIF_WARNING : NIIF_INFO) | NIIF_RESPECT_QUIET_TIME,
     };
     wchar_t status[STATUS_CHARS];
 
     format_status(device, status);
-    lstrcpynW(data.szInfoTitle, text(TEXT_LOW_BATTERY), ARRAYSIZE(data.szInfoTitle));
+    lstrcpynW(data.szInfoTitle, text(title), ARRAYSIZE(data.szInfoTitle));
     wsprintfW(data.szInfo, L"%s: %s", device->name, status);
     Shell_NotifyIconW(NIM_MODIFY, &data);
+}
+
+static void check_full(const Device *device)
+{
+    Device *known = find_by_id(&filled, device->id);
+    BOOL full = device->charging && device->battery >= 100;
+
+    if (known && (!device->charging || device->battery < 95)) {
+        *known = filled.items[--filled.count];
+    } else if (full && !known && settings.alert_full) {
+        add_device(&filled, device->id, device->name);
+        show_alert(device, TEXT_FULL_BATTERY);
+    }
 }
 
 static void check_alerts(void)
@@ -150,12 +167,13 @@ static void check_alerts(void)
 
         if (!device->connected || device->battery == BATTERY_UNKNOWN)
             continue;
+        check_full(device);
         if (device->charging || device->battery > (int)settings.alert_percent) {
             if (known)
                 *known = alerted.items[--alerted.count];
         } else if (settings.alert_percent && !known) {
             add_device(&alerted, device->id, device->name);
-            show_alert(device);
+            show_alert(device, TEXT_LOW_BATTERY);
         }
     }
 }
@@ -203,10 +221,13 @@ static void finish_scan(DeviceList *list)
     scanning = FALSE;
     if (list) {
         keep_last_levels(list);
+        apply_device_preferences(list);
         devices = *list;
         HeapFree(GetProcessHeap(), 0, list);
         scanned = TRUE;
         update_display();
+        if (customize_window)
+            send_devices(customize_window, &devices);
         check_alerts();
     }
     if (rescan) {
@@ -334,6 +355,8 @@ static void run_command(UINT command, const DeviceList *shown)
         settings.show_widget = !settings.show_widget;
         save_settings(&settings);
         update_display();
+    } else if (command == CMD_CUSTOMIZE) {
+        launch_customize();
     } else if (command == CMD_REPORT) {
         open_report();
     } else if (command == CMD_EXIT) {
@@ -360,6 +383,7 @@ static void show_menu(int x, int y)
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(menu, settings.pinned[0] ? MF_STRING : MF_CHECKED, CMD_AUTOMATIC, text(TEXT_AUTOMATIC));
     AppendMenuW(menu, MF_STRING, CMD_REFRESH, text(TEXT_REFRESH));
+    AppendMenuW(menu, MF_STRING, CMD_CUSTOMIZE, text(TEXT_CUSTOMIZE));
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     append_choices(menu, TEXT_ALERT, CMD_ALERT, alert_choices, ARRAYSIZE(alert_choices),
                    settings.alert_percent);
@@ -394,6 +418,19 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
         show_menu(point.x, point.y);
         return 0;
     }
+    case WM_CUSTOMIZE_OPENED:
+        customize_window = (HWND)wparam;
+        if (scanned)
+            send_devices(customize_window, &devices);
+        return 0;
+    case WM_CUSTOMIZE_CHANGED:
+        load_settings(&settings);
+        set_language(settings.language);
+        schedule_periodic_scan();
+        apply_device_preferences(&devices);
+        if (scanned)
+            update_display();
+        return 0;
     case WM_SETTINGCHANGE:
     case WM_DISPLAYCHANGE:
         if (scanned)
@@ -419,7 +456,7 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
         NOTIFYICONDATAW data = {.cbSize = sizeof data, .hWnd = hwnd, .uID = 1};
         Shell_NotifyIconW(NIM_DELETE, &data);
         close_radio();
-        widget_update(NULL, 0, NULL);
+        widget_update(NULL, 0, NULL, NULL);
         PostQuitMessage(0);
         return 0;
     }
@@ -437,7 +474,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
     WNDCLASSW window_class = {
         .lpfnWndProc = window_proc,
         .hInstance = instance,
-        .lpszClassName = L"PulsiumWindow",
+        .lpszClassName = MAIN_WINDOW_CLASS,
     };
     MSG message;
 
@@ -448,11 +485,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
         return 0;
     }
 
+    if (!lstrcmpiW(arguments, L"--settings"))
+        return run_customize(instance);
+
     CreateMutexW(NULL, FALSE, L"Local\\PulsiumSingleInstance");
-    if (GetLastError() == ERROR_ALREADY_EXISTS)
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        launch_customize();
         return 0;
+    }
 
     load_settings(&settings);
+    set_language(settings.language);
     if (autostart_enabled())
         set_autostart(TRUE);
 

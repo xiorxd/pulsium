@@ -19,12 +19,16 @@ typedef enum {
 typedef struct {
     wchar_t id[ID_CHARS];
     wchar_t name[NAME_CHARS];
+    wchar_t original_name[NAME_CHARS];
     DeviceKind kind;
+    DeviceKind detected_kind;
     int battery;
     BOOL connected;
     BOOL charging;
     BOOL approximate;
     BOOL has_receiver;
+    BOOL hidden;
+    DWORD order;
 } Device;
 
 typedef struct {

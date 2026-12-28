@@ -21,7 +21,7 @@ static void expect(const Probe *probe, const char *reply, int length, Reply expe
                    bool charging, int line)
 {
     uint8_t bytes[128] = {0};
-    Reading reading = {-1, false};
+    Reading reading = {-1, false, 0};
     Reply result;
 
     from_hex(reply, bytes);
@@ -44,7 +44,7 @@ static void expect_request(const Probe *probe, int length, const char *expected,
         failures++;
     }
     if (probe->transport == SEND_OUTPUT) {
-        Reading reading = {-1, false};
+        Reading reading = {-1, false, 0};
         if (probe_parse(probe, request, 64, &reading) == REPLY_VALID) {
             printf("line %d: accepts its own request\n", line);
             failures++;

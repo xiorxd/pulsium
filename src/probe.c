@@ -120,6 +120,14 @@ static Reply interpret(const Probe *probe, const uint8_t *r, int length, Reading
     reading->charging = test_flag(&probe->charging, r, length);
     if (probe->scale == SCALE_NONE)
         return REPLY_VALID;
+    if (probe->scale == SCALE_MODEL_LE || probe->scale == SCALE_MODEL_BE) {
+        if (probe->level + 1 >= length)
+            return REPLY_IGNORED;
+        reading->model = probe->scale == SCALE_MODEL_LE
+                             ? (uint16_t)(r[probe->level] | r[probe->level + 1] << 8)
+                             : (uint16_t)(r[probe->level] << 8 | r[probe->level + 1]);
+        return reading->model ? REPLY_VALID : REPLY_IGNORED;
+    }
     level = read_level(probe, r, length);
     if (level == LEVEL_INVALID || (level <= 0 && !reading->charging))
         return REPLY_IGNORED;

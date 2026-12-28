@@ -31,13 +31,27 @@ The [Turkish README](README.md#desteklenen-cihazlar) lists the models. Most of t
 
 ## Use
 
-On the taskbar each device has its own symbol and percentage. Red means 20% or below, green with `+` means charging, and faded means asleep or off with the last known level. Turn the widget off with **Show on taskbar**.
+On the taskbar each device has its own symbol and percentage. Red means 20% or below, green with a lightning bolt means charging, and faded means asleep or off with the last known level. Turn the widget off with **Show on taskbar**.
 
 The notification icon shows the lowest battery among connected devices: green above 50%, orange from 21 to 50%, red at 20% or below, blue while charging, grey when no battery level is available.
 
 Click either one to list every device. Click a device to keep it on the notification icon, or **Show lowest battery** to go back to automatic. `~` marks an approximate value. If a device is missing, wake it, choose **Diagnostic report** and attach the file to an [issue](https://github.com/xiorxd/pulsium/issues). It contains model ids and raw battery replies, no serial numbers or key presses.
 
 The same menu sets the low battery alert (off, 10, 20, 30%; default 20%) and the refresh interval (1, 5, 15, 30 minutes; default 5). Receivers and Bluetooth connections are picked up within seconds regardless of the interval; a device switching on or off behind a receiver shows at the next refresh.
+
+### Customize
+
+Choose **Customize…** in the menu, or run `pulsium.exe` again while it is running. Changes show in the live preview and on the taskbar immediately.
+
+- **Appearance:** percentage, battery, ring, text only or icon only; icon and text size, weight, spacing, position, background
+- **Content:** device names, percent sign, charging mark, separators, sleeping devices
+- **Colors:** simple or by battery level, six colors, low and medium levels
+- **Devices:** hide, rename, change the icon, reorder
+- **General:** startup, alerts, refresh interval, language, diagnostic report
+
+The window follows the Windows light or dark theme and runs in its own process, so closing it returns all of its memory.
+
+For ATK, VXE, VGN, Pulsar, LAMZU, MCHOSE and Corsair, Pulsium asks which model is paired with the receiver, so you see the mouse's name instead of the dongle's.
 
 To write the device list to a file:
 
@@ -50,7 +64,7 @@ Start-Process .\pulsium.exe -ArgumentList '--list' -RedirectStandardOutput devic
 Untick **Start with Windows**, choose **Exit** and delete the file. To remove the settings too:
 
 ```powershell
-Remove-Item HKCU:\Software\Pulsium
+Remove-Item HKCU:\Software\Pulsium -Recurse
 ```
 
 ## Build

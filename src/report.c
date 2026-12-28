@@ -1,4 +1,5 @@
 #include "report.h"
+#include "customize.h"
 #include "hid.h"
 #include "text.h"
 
@@ -49,7 +50,7 @@ void write_report(HANDLE output, BOOL detailed)
         return;
     destination = output;
     if (detailed) {
-        write_line(L"Pulsium 1.2.0");
+        write_line(L"Pulsium " PULSIUM_VERSION);
         write_collections();
         write_line(L"[I/O]");
         hid_set_trace(write_line);

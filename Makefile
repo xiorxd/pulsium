@@ -25,7 +25,7 @@ build:
 
 test: | build
 	$(CC_HOST) -std=c11 -Wall -Wextra -Werror -Isrc -o build/test_hidpp tests/test_hidpp.c src/hidpp.c src/battery.c
-	$(CC_HOST) -std=c11 -Wall -Wextra -Werror -Isrc -o build/test_vendor tests/test_vendor.c src/vendor.c
+	$(CC_HOST) -std=c11 -Wall -Wextra -Werror -Isrc -o build/test_vendor tests/test_vendor.c src/vendor.c src/names.c
 	$(CC_HOST) -std=c11 -Wall -Wextra -Werror -Isrc -o build/test_probe tests/test_probe.c src/probe.c src/probes.c src/battery.c
 	./build/test_hidpp
 	./build/test_vendor
