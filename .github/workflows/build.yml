@@ -51,7 +51,7 @@ jobs:
           Start-Process .\pulsium.exe -ArgumentList '--report' -RedirectStandardOutput report.txt -Wait
           Get-Content report.txt
           if ($list.ExitCode -ne 0 -or (Get-Item list.txt).Length -eq 0) { exit 1 }
-          $app = Start-Process .\pulsium.exe -PassThru
+          $app = Start-Process .\pulsium.exe -ArgumentList '--background' -PassThru
           Start-Sleep 15
           $app.Refresh()
           if ($app.HasExited) { exit 1 }
@@ -100,8 +100,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer }
           Start-Sleep 5
-          Start-Process .\preview.exe
+          Start-Process .\preview.exe -ArgumentList '--background'
           Start-Sleep 5
+          if ([Native.User]::FindWindowW("PulsiumCustomize", [NullString]::Value) -ne [IntPtr]::Zero) { "Background start opened the window"; exit 1 }
           Capture taskbar
           $bar = [Native.User]::FindWindowW("Shell_TrayWnd", $null)
           $widget = [Native.User]::FindWindowExW($bar, [IntPtr]::Zero, "PulsiumTaskbarWidget", "Pulsium")
@@ -136,17 +137,24 @@ jobs:
           Start-Sleep 1
           1..6 | ForEach-Object { Start-Process notepad }
           Start-Sleep 2
-          $settings = Start-Process .\preview.exe -ArgumentList '--settings' -PassThru
-          Start-Sleep 4
+          Get-Process preview | Stop-Process
+          Start-Sleep 1
+          $app = Start-Process .\preview.exe -PassThru
+          Start-Sleep 5
           $window = [Native.User]::FindWindowW("PulsiumCustomize", [NullString]::Value)
           foreach ($page in 0..4) {
             [void][Native.User]::PostMessageW($window, 0x0111, [IntPtr](100 + $page), [IntPtr]::Zero)
             Start-Sleep 1
             Capture "customize$page"
           }
-          $settings.Refresh()
-          "Customize window open: $(-not $settings.HasExited), private memory: {0:N0} KB" -f ($settings.PrivateMemorySize64 / 1KB)
-          if (-not $settings.CloseMainWindow() -or -not $settings.WaitForExit(5000)) { exit 1 }
+          if ($window -eq [IntPtr]::Zero) { "The window did not open at start"; exit 1 }
+          $settings = Get-Process preview | Where-Object Id -ne $app.Id
+          "Window private memory: {0:N0} KB" -f ($settings.PrivateMemorySize64 / 1KB)
+          $main = [Native.User]::FindWindowW("PulsiumWindow", "Pulsium")
+          [void][Native.User]::PostMessageW($main, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+          Start-Sleep 3
+          if (Get-Process preview -ErrorAction SilentlyContinue) { "Something kept running after exit"; exit 1 }
+          "Exit closed everything"
           if ($widget -eq [IntPtr]::Zero) { exit 1 }
       - if: always()
         uses: actions/upload-artifact@v7

@@ -252,7 +252,7 @@ BOOL autostart_enabled(void)
 
 void set_autostart(BOOL enabled)
 {
-    wchar_t path[MAX_PATH], command[MAX_PATH + 2];
+    wchar_t path[MAX_PATH], command[MAX_PATH + 32];
     DWORD length;
 
     if (!enabled) {
@@ -262,6 +262,6 @@ void set_autostart(BOOL enabled)
     length = GetModuleFileNameW(NULL, path, MAX_PATH);
     if (!length || length >= MAX_PATH)
         return;
-    wsprintfW(command, L"\"%s\"", path);
+    wsprintfW(command, L"\"%s\" %s", path, BACKGROUND_ARGUMENT);
     write_string(RUN_KEY, RUN_VALUE, command);
 }

@@ -95,7 +95,7 @@ Dosyayı `C:\Users\<adınız>\Apps\Pulsium` gibi silinmeyecek bir klasöre koyun
 
 ### 3. Çalıştırın
 
-`pulsium.exe` dosyasına çift tıklayın. Pencere açılmaz; saatin solunda cihazlarınızın göstergesi belirir. İlk tarama birkaç saniye sürebilir.
+`pulsium.exe` dosyasına çift tıklayın. Pulsium penceresi açılır, saatin solunda da cihazlarınızın göstergesi belirir. İlk tarama birkaç saniye sürebilir. Pencereyi kapatabilirsiniz; Pulsium arka planda çalışmaya devam eder.
 
 Dosya dijital olarak imzalı olmadığı için SmartScreen "Windows kişisel bilgisayarınızı korudu" uyarısı gösterebilir. Dosyayı bu deponun Releases sayfasından indirdiyseniz **Ek bilgi > Yine de çalıştır** ile devam edebilirsiniz. Önce doğrulamak isterseniz PowerShell'de aşağıdaki komutun sonucunu sürümdeki `pulsium.exe.sha256` dosyasıyla karşılaştırın:
 
@@ -114,7 +114,7 @@ Simgeyi `^` menüsünden görev çubuğuna sürüklemek de yeterlidir.
 
 ### 5. Windows ile başlatın
 
-`pulsium.exe` dosyasını yeniden açın, gelen pencerede **Genel** bölümünden **Windows ile başlat** seçeneğini açın.
+Pulsium penceresinin **Genel** bölümünden **Windows ile başlat** seçeneğini açın. Bilgisayar açılırken pencere gösterilmez, program doğrudan arka planda başlar.
 
 ## Kullanım
 
@@ -132,7 +132,7 @@ Her cihaz, türünü belirten bir simge (fare, klavye, kulaklık, oyun kolu) ve 
 
 En sağdaki **yenileme düğmesi** cihazları hemen yeniden okur; okuma sürerken soluklaşır. Düğmeyi **İçerik** bölümünden gizleyebilirsiniz.
 
-En fazla sekiz cihaz gösterilir. Bağlı olmayan Bluetooth cihazları yalnızca menüde listelenir. Göstergeyi menüdeki **Görev çubuğunda göster** seçeneğiyle kapatabilirsiniz. Windows 10'da pencere düğmeleri göstergeye yer açacak şekilde daraltılır; Windows 11'de görev çubuğu tamamen dolarsa gösterge son düğmelerin üzerine gelebilir.
+En fazla sekiz cihaz gösterilir. Bağlı olmayan Bluetooth cihazları yalnızca menüde listelenir. Göstergeyi **İçerik** bölümündeki **Görev çubuğunda göster** seçeneğiyle kapatabilirsiniz. Windows 10'da pencere düğmeleri göstergeye yer açacak şekilde daraltılır; Windows 11'de görev çubuğu tamamen dolarsa gösterge son düğmelerin üzerine gelebilir.
 
 ### Bildirim alanı simgesi
 
@@ -146,40 +146,30 @@ En fazla sekiz cihaz gösterilir. Bağlı olmayan Bluetooth cihazları yalnızca
 
 Simge normalde bağlı cihazlar arasında **pili en düşük olanı** gösterir.
 
-### Menü
+### Pencere ve menü
 
-Göstergeye tıklamak hiçbir şey açmaz; yalnızca sağındaki yenileme düğmesi çalışır. Menü iki yoldan açılır:
+Bütün ayarlar Pulsium penceresindedir. Pencereyi açmak için `^` menüsündeki Pulsium simgesine tıklayın veya `pulsium.exe` dosyasını yeniden çalıştırın.
 
-- `^` menüsündeki Pulsium simgesine tıklayın.
-- Özelleştirme penceresinde **Genel > Çubuğa sağ tıklayınca menüyü aç** seçeneğini açtıysanız göstergeye sağ tıklayın.
-
+Göstergeye tıklamak hiçbir şey açmaz; yalnızca sağındaki yenileme düğmesi çalışır. Simgeye sağ tıklayınca kısa bir menü gelir:
 
 ```text
-  ATK F1 Ultimate         %85
-  MCHOSE G75 Pro          %15
-  Xbox Kontrolcüsü 1      ~%60
-  Razer BlackShark V3     %60 (şarj oluyor)
-  Galaxy Buds             Bağlı değil
+  ATK X1 Ultimate 2.0     %95
+  Razer BlackShark V2 Pro %78
   ───────────────────────────────
-✓ En düşük pili göster
+  Pulsium'u aç
   Şimdi yenile
-  Özelleştir…
   ───────────────────────────────
-  Düşük pil uyarısı               ▸
-  Yenileme aralığı                ▸
-✓ Görev çubuğunda göster
-  Windows ile başlat
-  ───────────────────────────────
-  Tanılama raporu
   Çıkış
 ```
 
-- **Belirli bir cihazı simgede göstermek için** listeden o cihaza tıklayın.
-- **Otomatik seçime dönmek için** "En düşük pili göster" seçeneğine tıklayın.
+- Üstteki cihazlar yalnızca bilgi içindir.
+- **Çıkış** programı ve açıksa penceresini tamamen kapatır.
+- Aynı menünün göstergeye sağ tıklayınca da açılmasını isterseniz **Genel > Çubuğa sağ tıklayınca menüyü aç** seçeneğini açın.
+- Saatin yanındaki simge normalde pili en düşük cihazı gösterir. Belirli bir cihazı göstermek için **Cihazlar** bölümünde cihazı seçip **Saatin yanındaki simge > Bu cihaz** deyin.
 - `~` işareti değerin yaklaşık olduğunu belirtir. Bu cihazlar kesin yüzde yerine seviye veya voltaj bildirir.
 - USB alıcısı takılı olup yanıt vermeyen cihazlar "Uykuda veya kapalı" görünür. Cihazı uyandırıp yenileme düğmesine tıklayın veya kısa bir süre bekleyin. Uyuyan cihazın adı ve bilinen son yüzdesi, bilgisayar yeniden başlasa da korunur.
 
-Menü, Windows'un dili Türkçeyse Türkçe, değilse İngilizce açılır. Dili özelleştirme penceresinden sabitleyebilirsiniz.
+Program, Windows'un dili Türkçeyse Türkçe, değilse İngilizce açılır. Dili **Genel** bölümünden sabitleyebilirsiniz.
 
 ### Bildirimler
 
@@ -187,7 +177,7 @@ Pil seçilen eşiğe düştüğünde cihaz başına bir bildirim gelir. Cihaz ş
 
 ### Tanılama raporu
 
-Menüdeki **Tanılama raporu**, birkaç saniye içinde bir metin dosyası oluşturup açar. Raporda takılı alıcıların model kimlikleri ve pil sorgularının ham yanıtları bulunur; seri numarası, tuş vuruşu veya kişisel dosya bulunmaz. Yeni bir cihaza destek eklemek için bu rapor yeterlidir.
+**Genel** bölümündeki **Tanılama raporu**, birkaç saniye içinde bir metin dosyası oluşturup açar. Raporda takılı alıcıların model kimlikleri ve pil sorgularının ham yanıtları bulunur; seri numarası, tuş vuruşu veya kişisel dosya bulunmaz. Yeni bir cihaza destek eklemek için bu rapor yeterlidir.
 
 ### Komut satırı
 
@@ -199,9 +189,9 @@ Start-Process .\pulsium.exe -ArgumentList '--list' -RedirectStandardOutput cihaz
 
 ## Özelleştirme
 
-Menüden **Özelleştir…** seçeneğine tıklayın. Program zaten çalışırken `pulsium.exe` dosyasını yeniden açmak da aynı pencereyi getirir.
+Özelleştirme, Pulsium penceresinin bölümlerinden yapılır.
 
-![Özelleştirme penceresi](docs/customize.png)
+![Pulsium penceresi](docs/customize.png)
 
 Her değişiklik üstteki önizlemede ve görev çubuğunda anında görünür, kendiliğinden kaydedilir. Pencere Windows'un açık veya koyu temasına uyar ve klavyeyle de kullanılabilir.
 
@@ -210,8 +200,8 @@ Her değişiklik üstteki önizlemede ve görev çubuğunda anında görünür, 
 | Görünüm | Biçim (yüzde, pil, halka, yalnız yazı, yalnız simge), simge ve yazı boyutu, yazı kalınlığı, cihazlar arası boşluk, saate uzaklık, arka plan ile yoğunluğu ve köşeleri |
 | İçerik | Cihaz adları, adın yeri ve uzunluğu, yüzde işareti, şarj işareti, ayırıcı çizgiler, yenileme düğmesi, uykudaki cihazların gizlenmesi veya soluklaştırılması |
 | Renkler | Sade veya pil seviyesine göre renk düzeni, rengin nereye uygulanacağı, altı ayrı renk, düşük ve orta pil sınırları |
-| Cihazlar | Cihazı gizleme, yeniden adlandırma, simgesini ve sırasını değiştirme. Adı boş bırakmak özgün adı geri getirir |
-| Genel | Otomatik başlatma, sağ tıklama menüsü, pil uyarıları, yenileme aralığı, dil, tanılama raporu, görünümü sıfırlama |
+| Cihazlar | Cihazı gizleme, yeniden adlandırma, simgesini ve sırasını değiştirme. Adı boş bırakmak özgün adı geri getirir. Saatin yanındaki simgede hangi cihazın görüneceği de buradan seçilir |
+| Genel | Otomatik başlatma, sağ tıklama menüsü, pil uyarıları, yenileme aralığı, dil, tanılama raporu, görünümü sıfırlama, programı kapatma |
 
 ![Cihazlar bölümü](docs/devices.png)
 
@@ -254,7 +244,7 @@ GitHub Actions üzerindeki Windows makinesinde, kablosuz cihaz bağlı değilken
 
 | Ölçüm | Değer |
 | --- | --- |
-| Dosya boyutu | yaklaşık 260 KB |
+| Dosya boyutu | yaklaşık 290 KB |
 | Özel bellek | 2,8 MB |
 | Çalışma kümesi (paylaşılan Windows kitaplıkları dahil) | 14,1 MB |
 | 20 saniye boştayken işlemci süresi | 0 ms |
@@ -263,11 +253,11 @@ Daha da az tüketim için yenileme aralığını 15 veya 30 dakika yapın.
 
 ## Sorun giderme
 
-**Gösterge görünmüyor.** `^` menüsündeki Pulsium simgesine tıklayıp **Görev çubuğunda göster** seçeneğinin işaretli olduğundan emin olun. Menüye ulaşamıyorsanız `pulsium.exe` dosyasını yeniden açın; özelleştirme penceresi gelir.
+**Gösterge görünmüyor.** `pulsium.exe` dosyasını yeniden açın ve **İçerik > Görev çubuğunda göster** seçeneğinin açık olduğundan emin olun.
 
 **SmartScreen uyarısı çıkıyor.** Windows, dijital imzası veya yeterli indirme geçmişi olmayan her yeni programda bu uyarıyı gösterir; zararlı yazılım bulunduğu anlamına gelmez. Dosyayı yalnızca bu deponun Releases sayfasından indirin, [doğrulama kodunu](#3-çalıştırın) karşılaştırın, sonra **Ek bilgi > Yine de çalıştır** deyin. Programı kendiniz [derlerseniz](#kaynaktan-derleme) uyarı çıkmaz.
 
-**Cihazım listede yok.** Cihazın [desteklenenler](#desteklenen-cihazlar) arasında olduğundan emin olun, cihazı uyandırın ve "Şimdi yenile"ye tıklayın.
+**Cihazım listede yok.** Cihazın [desteklenenler](#desteklenen-cihazlar) arasında olduğundan emin olun, cihazı uyandırın ve yenileme düğmesine tıklayın.
 
 **Bluetooth cihazım "Bağlı" görünüyor ama yüzde yok.** Yüzdenin Windows ayarlarında görünüp görünmediğini kontrol edin. Kulaklıklar yüzdeyi bağlantıdan birkaç saniye sonra bildirebilir. Yüzde yine gelmiyorsa cihazı Windows'tan kaldırıp yeniden eşleştirin.
 
@@ -279,8 +269,8 @@ Sorun sürüyorsa cihazı uyandırıp **Tanılama raporu** alın; raporu ve ciha
 
 ## Kaldırma
 
-1. Menüden **Windows ile başlat** işaretini kaldırın.
-2. **Çıkış**'a tıklayın.
+1. **Genel** bölümünden **Windows ile başlat** seçeneğini kapatın.
+2. Aynı bölümün altındaki **Çıkış**'a tıklayın.
 3. `pulsium.exe` dosyasını silin.
 4. Ayarları da silmek için PowerShell'de şu komutu çalıştırın:
 
@@ -338,7 +328,7 @@ git tag v1.3.0 && git push origin v1.3.0
 | `src/bluetooth.c` | Bluetooth cihazları |
 | `src/widget.c` | Görev çubuğu göstergesi |
 | `src/bar.c`, `src/paint.c` | Göstergenin yerleşimi ve çizimi |
-| `src/customize.c` | Özelleştirme penceresi |
+| `src/customize.c` | Pulsium penceresi |
 | `src/names.c` | Bilinen modellerin adları |
 | `src/hid.c` | USB alıcılarını bulma ve okuma |
 | `src/models.c` | Desteklenen cihazların listesi |

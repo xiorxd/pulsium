@@ -76,6 +76,8 @@ BOOL taskbar_is_light(void);
 BOOL apps_are_light(void);
 DWORD resolve_color(const Settings *settings, const DWORD *color);
 
+#define BACKGROUND_ARGUMENT L"--background"
+
 BOOL autostart_enabled(void);
 void set_autostart(BOOL enabled);
 

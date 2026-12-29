@@ -11,7 +11,6 @@
 #include <windowsx.h>
 
 #define DEVICES_MESSAGE 0x50554C53
-#define WINDOW_CLASS L"PulsiumCustomize"
 
 #define WINDOW_WIDTH 820
 #define WINDOW_HEIGHT 616
@@ -32,6 +31,9 @@
 #define ID_NAME 201
 #define ID_UP 202
 #define ID_DOWN 203
+#define ID_REFRESH 204
+#define ID_TRAY_LOWEST 205
+#define ID_TRAY_THIS 206
 #define ID_KIND 210
 #define ID_ROW 1000
 #define ROW_STRIDE 8
@@ -41,8 +43,9 @@ typedef BOOL(WINAPI *PickColor)(CHOOSECOLORW *);
 typedef HRESULT(WINAPI *SetWindowAttribute)(HWND, DWORD, LPCVOID, DWORD);
 typedef HRESULT(WINAPI *SetTheme)(HWND, LPCWSTR, LPCWSTR);
 
-typedef enum { PAGE_LOOK, PAGE_CONTENT, PAGE_COLORS, PAGE_DEVICES, PAGE_GENERAL, PAGE_COUNT } Page;
-typedef enum { ROW_TOGGLE, ROW_CHOICE, ROW_SLIDER, ROW_COLOR, ROW_AUTOSTART, ROW_REPORT, ROW_RESET } RowKind;
+typedef enum { PAGE_DEVICES, PAGE_LOOK, PAGE_CONTENT, PAGE_COLORS, PAGE_GENERAL, PAGE_COUNT } Page;
+typedef enum { ROW_TOGGLE, ROW_CHOICE, ROW_SLIDER, ROW_COLOR, ROW_AUTOSTART, ROW_REPORT, ROW_RESET,
+               ROW_QUIT } RowKind;
 
 typedef struct {
     Page page;
@@ -113,11 +116,12 @@ static const Row rows[] = {
      {TEXT_LANGUAGE_AUTOMATIC, TEXT_LANGUAGE_TURKISH, TEXT_LANGUAGE_ENGLISH}, {0, 1, 2}, NULL},
     {PAGE_GENERAL, ROW_REPORT, TEXT_REPORT, 0, 0, {0}, {0}, NULL},
     {PAGE_GENERAL, ROW_RESET, TEXT_DEFAULTS, 0, 0, {0}, {0}, NULL},
+    {PAGE_GENERAL, ROW_QUIT, TEXT_QUIT, 0, 0, {0}, {0}, NULL},
 };
 
-static const TextId page_titles[] = {TEXT_PAGE_LOOK, TEXT_PAGE_CONTENT, TEXT_COLORS, TEXT_DEVICES,
+static const TextId page_titles[] = {TEXT_DEVICES, TEXT_PAGE_LOOK, TEXT_PAGE_CONTENT, TEXT_COLORS,
                                      TEXT_PAGE_GENERAL};
-static const wchar_t page_icons[] = {0xE771, 0xE8FD, 0xE790, 0xE772, 0xE713};
+static const wchar_t page_icons[] = {0xE772, 0xE771, 0xE8FD, 0xE790, 0xE713};
 static const DeviceKind kinds[] = {KIND_MOUSE, KIND_KEYBOARD, KIND_HEADSET, KIND_GAMEPAD, KIND_OTHER};
 
 static const Theme dark_theme = {0x17191B, 0x1D2022, 0x232628, 0x33373A, 0xF1F3F4, 0x9AA2A8, 0x45C772,
@@ -136,7 +140,7 @@ static HFONT body_font, strong_font, title_font, small_font, icon_font, large_ic
 static HBRUSH card_brush, control_brush;
 static WNDPROC button_proc, list_proc;
 static HWND hovered;
-static BOOL loading;
+static BOOL loading, received;
 
 void launch_customize(void)
 {
@@ -175,12 +179,22 @@ static RECT area_of(int left, int top, int width, int height)
     return area;
 }
 
-static void notify_main(void)
+static BOOL is_pinned(void)
+{
+    return settings.pinned[0] != L'\0';
+}
+
+static void tell_main(UINT message)
 {
     HWND main_window = FindWindowW(MAIN_WINDOW_CLASS, NULL);
 
     if (main_window)
-        PostMessageW(main_window, WM_CUSTOMIZE_CHANGED, 0, 0);
+        PostMessageW(main_window, message, 0, 0);
+}
+
+static void notify_main(void)
+{
+    tell_main(WM_CUSTOMIZE_CHANGED);
 }
 
 static void refresh_preview(void)
@@ -214,7 +228,7 @@ static BOOL row_enabled(const Row *row)
 {
     const DWORD *value = setting(row);
 
-    if (row->kind == ROW_AUTOSTART || row->kind == ROW_REPORT || row->kind == ROW_RESET)
+    if (row->kind == ROW_AUTOSTART || row->kind >= ROW_REPORT)
         return TRUE;
     if (value == &settings.background_opacity || value == &settings.corner_radius ||
         value == &settings.color_background)
@@ -400,7 +414,9 @@ static void add_row(HDC dc, const Row *row, int index, int position)
         break;
     case ROW_REPORT:
     case ROW_RESET:
-        add_button(id, text(row->kind == ROW_REPORT ? TEXT_CREATE : TEXT_RESET),
+    case ROW_QUIT:
+        add_button(id, text(row->kind == ROW_REPORT  ? TEXT_CREATE
+                            : row->kind == ROW_RESET ? TEXT_RESET : TEXT_QUIT_SHORT),
                    area_of(right - 110, top + 7, 110, 29), WS_TABSTOP | WS_GROUP, TRUE);
         break;
     }
@@ -433,6 +449,12 @@ static void show_selected_device(void)
         EnableWindow(button, selected >= 0);
         InvalidateRect(button, NULL, FALSE);
     }
+    for (int id = ID_TRAY_LOWEST; id <= ID_TRAY_THIS; id++) {
+        HWND button = GetDlgItem(window, id);
+        EnableWindow(button, selected >= 0);
+        InvalidateRect(button, NULL, FALSE);
+    }
+    ShowWindow(GetDlgItem(window, ID_LIST), devices.count ? SW_SHOWNA : SW_HIDE);
 }
 
 static void fill_devices(int selected)
@@ -510,6 +532,12 @@ static void add_device_controls(void)
                WS_TABSTOP | WS_GROUP, TRUE);
     add_button(ID_DOWN, text(TEXT_MOVE_DOWN), area_of(right - 121, top + 2 * ROW_HEIGHT + 7, 121, 29),
                WS_TABSTOP, TRUE);
+    add_button(ID_TRAY_LOWEST, text(TEXT_TRAY_LOWEST),
+               area_of(right - 250, top + 3 * ROW_HEIGHT + 7, 121, 29), WS_TABSTOP | WS_GROUP, TRUE);
+    add_button(ID_TRAY_THIS, text(TEXT_TRAY_THIS),
+               area_of(right - 121, top + 3 * ROW_HEIGHT + 7, 121, 29), WS_TABSTOP, TRUE);
+    add_button(ID_REFRESH, text(TEXT_REFRESH_SHORT),
+               area_of(CONTENT_LEFT + CONTENT_WIDTH - 100, TITLE_TOP, 100, 29), WS_TABSTOP | WS_GROUP, TRUE);
     fill_devices(0);
 }
 
@@ -598,7 +626,7 @@ static void paint_preview(Canvas *canvas)
         Settings shown = settings;
         POINT origin;
         SIZE size;
-        if (!devices.count) {
+        if (!devices.count && !FindWindowW(MAIN_WINDOW_CLASS, NULL)) {
             sample_devices(&samples);
             list = &samples;
         }
@@ -680,7 +708,7 @@ static void paint_devices(Canvas *canvas)
 {
     int top = CARD_TOP + DEVICE_LIST_HEIGHT + 22, right = CONTENT_LEFT + CONTENT_WIDTH - CARD_PADDING;
     RECT list = area_of(CONTENT_LEFT, CARD_TOP, CONTENT_WIDTH, DEVICE_LIST_HEIGHT + 12);
-    RECT card = area_of(CONTENT_LEFT, top, CONTENT_WIDTH, 3 * ROW_HEIGHT);
+    RECT card = area_of(CONTENT_LEFT, top, CONTENT_WIDTH, 4 * ROW_HEIGHT);
     RECT edit = area_of(right - 250, top + 7, 250, 29);
     BOOL enabled = selected_device() >= 0;
 
@@ -691,6 +719,11 @@ static void paint_devices(Canvas *canvas)
     paint_label(canvas, text(TEXT_DEVICE_KIND), top + ROW_HEIGHT, enabled);
     paint_line(canvas, top + 2 * ROW_HEIGHT);
     paint_label(canvas, text(TEXT_DEVICE_ORDER), top + 2 * ROW_HEIGHT, enabled);
+    paint_line(canvas, top + 3 * ROW_HEIGHT);
+    paint_label(canvas, text(TEXT_TRAY_ICON), top + 3 * ROW_HEIGHT, enabled);
+    if (!devices.count)
+        paint_text(canvas, body_font, text(received ? TEXT_NO_DEVICES : TEXT_SCANNING), list,
+                   DT_CENTER | DT_VCENTER | DT_SINGLELINE, theme.muted, 255);
     paint_box(canvas, box_of(&edit), (float)px(6), theme.control, 255);
 }
 
@@ -712,6 +745,9 @@ static void paint_window(void)
                    theme.on_accent, 255);
         area = area_of(62, 24, 110, 32);
         paint_text(&canvas, title_font, L"Pulsium", area, DT_LEFT | DT_VCENTER | DT_SINGLELINE, theme.text,
+                   255);
+        area = area_of(20, WINDOW_HEIGHT - 118, SIDEBAR_WIDTH - 36, 76);
+        paint_text(&canvas, small_font, text(TEXT_BACKGROUND_HINT), area, DT_LEFT | DT_WORDBREAK, theme.muted,
                    255);
         area = area_of(20, WINDOW_HEIGHT - 36, SIDEBAR_WIDTH - 40, 20);
         paint_text(&canvas, small_font, L"v" PULSIUM_VERSION, area, DT_LEFT | DT_VCENTER | DT_SINGLELINE,
@@ -784,7 +820,7 @@ static void draw_button(const DRAWITEMSTRUCT *item)
     GetWindowTextW(item->hwndItem, label, ARRAYSIZE(label));
     if (!canvas_create(&canvas, item->rcItem.right, item->rcItem.bottom))
         return;
-    canvas_clear(&canvas, theme.card, 255);
+    canvas_clear(&canvas, id == ID_REFRESH ? theme.back : theme.card, 255);
     SetRect(&area, 0, 0, canvas.width, canvas.height);
 
     if (id < ID_LIST) {
@@ -794,6 +830,10 @@ static void draw_button(const DRAWITEMSTRUCT *item)
         int selected = selected_device();
         paint_chip(&canvas, icon_font, glyph,
                    selected >= 0 && devices.items[selected].kind == kinds[id - ID_KIND], hot, alpha);
+    } else if (id == ID_TRAY_LOWEST || id == ID_TRAY_THIS) {
+        int selected = selected_device();
+        BOOL pinned = selected >= 0 && !lstrcmpW(settings.pinned, devices.items[selected].id);
+        paint_chip(&canvas, body_font, label, id == ID_TRAY_THIS ? pinned : !is_pinned(), hot, alpha);
     } else if (id < ID_ROW) {
         paint_chip(&canvas, body_font, label, FALSE, hot, alpha);
     } else if (rows[index].kind == ROW_TOGGLE || rows[index].kind == ROW_AUTOSTART) {
@@ -914,7 +954,7 @@ static void choose_color(DWORD *color)
 
 static void restore_defaults(void)
 {
-    if (MessageBoxW(window, text(TEXT_RESET_QUESTION), text(TEXT_CUSTOMIZE_TITLE),
+    if (MessageBoxW(window, text(TEXT_RESET_QUESTION), L"Pulsium",
                     MB_OKCANCEL | MB_ICONQUESTION) != IDOK)
         return;
     reset_appearance(&settings);
@@ -937,10 +977,8 @@ static void on_row(const Row *row, int option)
     case ROW_CHOICE:
         *setting(row) = row->values[option];
         apply();
-        if (setting(row) == &settings.language) {
+        if (setting(row) == &settings.language)
             set_language(settings.language);
-            SetWindowTextW(window, text(TEXT_CUSTOMIZE_TITLE));
-        }
         break;
     case ROW_COLOR:
         if (option) {
@@ -959,6 +997,10 @@ static void on_row(const Row *row, int option)
     case ROW_RESET:
         restore_defaults();
         break;
+    case ROW_QUIT:
+        tell_main(WM_CLOSE);
+        DestroyWindow(window);
+        return;
     default:
         return;
     }
@@ -1013,6 +1055,12 @@ static void on_command(int id, int event)
     } else if (id >= ID_PAGE && id < ID_PAGE + PAGE_COUNT) {
         page = (Page)(id - ID_PAGE);
         build_page();
+    } else if (id == ID_REFRESH) {
+        tell_main(WM_CUSTOMIZE_REFRESH);
+    } else if ((id == ID_TRAY_LOWEST || id == ID_TRAY_THIS) && selected >= 0) {
+        lstrcpynW(settings.pinned, id == ID_TRAY_THIS ? devices.items[selected].id : L"", ID_CHARS);
+        apply();
+        show_selected_device();
     } else if (id == ID_UP || id == ID_DOWN) {
         move_device(id == ID_UP ? -1 : 1);
     } else if (id >= ID_KIND && id < ID_KIND + (int)ARRAYSIZE(kinds) && selected >= 0) {
@@ -1047,9 +1095,13 @@ static void receive_devices(const COPYDATASTRUCT *data)
     if (data->dwData != DEVICES_MESSAGE || data->cbData != sizeof devices)
         return;
     CopyMemory(&devices, data->lpData, sizeof devices);
+    received = TRUE;
     devices.count = max(0, min(devices.count, MAX_DEVICES));
-    if (page == PAGE_DEVICES)
+    if (page == PAGE_DEVICES) {
+        RECT list = area_of(CONTENT_LEFT, CARD_TOP, CONTENT_WIDTH, DEVICE_LIST_HEIGHT + 12);
+        InvalidateRect(window, &list, FALSE);
         fill_devices(selected);
+    }
     refresh_preview();
 }
 
@@ -1126,6 +1178,9 @@ static LRESULT CALLBACK customize_proc(HWND hwnd, UINT message, WPARAM wparam, L
         resize_window((const RECT *)lparam);
         build_page();
         return 0;
+    case WM_CUSTOMIZE_EXIT:
+        DestroyWindow(hwnd);
+        return 0;
     case WM_DESTROY:
         PostQuitMessage(0);
         return 0;
@@ -1139,13 +1194,13 @@ int run_customize(HINSTANCE instance)
     HMODULE controls = LoadLibraryW(L"comctl32.dll");
     InitControls initialize_controls =
         controls ? (InitControls)(void *)GetProcAddress(controls, "InitCommonControlsEx") : NULL;
-    HWND existing = FindWindowW(WINDOW_CLASS, NULL), main_window;
+    HWND existing = FindWindowW(CUSTOMIZE_WINDOW_CLASS, NULL), main_window;
     WNDCLASSW window_class = {
         .lpfnWndProc = customize_proc,
         .hInstance = instance,
         .hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1)),
         .hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW),
-        .lpszClassName = WINDOW_CLASS,
+        .lpszClassName = CUSTOMIZE_WINDOW_CLASS,
     };
     MSG message;
 
@@ -1159,7 +1214,7 @@ int run_customize(HINSTANCE instance)
 
     load_settings(&settings);
     set_language(settings.language);
-    window = CreateWindowExW(WS_EX_CONTROLPARENT, WINDOW_CLASS, text(TEXT_CUSTOMIZE_TITLE),
+    window = CreateWindowExW(WS_EX_CONTROLPARENT, CUSTOMIZE_WINDOW_CLASS, L"Pulsium",
                              WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
                              CW_USEDEFAULT, CW_USEDEFAULT, 100, 100, NULL, NULL, instance, NULL);
     if (!window)

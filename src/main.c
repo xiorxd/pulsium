@@ -27,21 +27,7 @@
 
 enum { TIMER_PERIODIC = 1, TIMER_SETTLE, TIMER_FOLLOWUP, TIMER_BUSY, TIMER_RETRY, TIMER_RECHECK };
 
-enum {
-    CMD_REFRESH = 1,
-    CMD_AUTOMATIC,
-    CMD_AUTOSTART,
-    CMD_WIDGET,
-    CMD_REPORT,
-    CMD_CUSTOMIZE,
-    CMD_EXIT,
-    CMD_ALERT = 100,
-    CMD_INTERVAL = 200,
-    CMD_DEVICE = 300
-};
-
-static const DWORD alert_choices[] = {0, 10, 20, 30};
-static const DWORD interval_choices[] = {1, 5, 15, 30};
+enum { CMD_REFRESH = 1, CMD_OPEN, CMD_EXIT };
 
 static HWND window, customize_window;
 static UINT taskbar_created;
@@ -322,7 +308,7 @@ static void on_device_change(WPARAM event, const DEV_BROADCAST_HDR *header)
     }
 }
 
-static void append_device(HMENU menu, const Device *device, int index)
+static void append_device(HMENU menu, const Device *device)
 {
     wchar_t status[STATUS_CHARS], label[NAME_CHARS * 2 + 64];
     int used = 0;
@@ -334,72 +320,20 @@ static void append_device(HMENU menu, const Device *device, int index)
     }
     format_status(device, status);
     wsprintfW(label + used, L"\t%s", status);
-    AppendMenuW(menu, lstrcmpW(settings.pinned, device->id) ? MF_STRING : MF_STRING | MF_CHECKED,
-                CMD_DEVICE + index, label);
+    AppendMenuW(menu, MF_DISABLED, 0, label);
 }
 
-static void append_choices(HMENU menu, TextId title, UINT base, const DWORD *choices, int count,
-                           DWORD current)
+static void close_customize(void)
 {
-    HMENU submenu = CreatePopupMenu();
+    HWND opened = FindWindowW(CUSTOMIZE_WINDOW_CLASS, NULL);
 
-    for (int i = 0; i < count; i++) {
-        wchar_t label[32];
-
-        if (base == CMD_INTERVAL)
-            wsprintfW(label, text(TEXT_MINUTES), choices[i]);
-        else if (choices[i])
-            format_percent((int)choices[i], label);
-        else
-            lstrcpyW(label, text(TEXT_OFF));
-        AppendMenuW(submenu, choices[i] == current ? MF_CHECKED : MF_STRING, base + i, label);
-    }
-    AppendMenuW(menu, MF_POPUP, (UINT_PTR)submenu, text(title));
-}
-
-static void pin_device(const wchar_t *id)
-{
-    lstrcpynW(settings.pinned, id, ID_CHARS);
-    save_settings(&settings);
-    update_tray(NIM_MODIFY);
-}
-
-static void run_command(UINT command, const DeviceList *shown)
-{
-    if (command >= CMD_DEVICE && command < CMD_DEVICE + (UINT)shown->count) {
-        pin_device(shown->items[command - CMD_DEVICE].id);
-    } else if (command >= CMD_INTERVAL && command < CMD_INTERVAL + ARRAYSIZE(interval_choices)) {
-        settings.interval_minutes = interval_choices[command - CMD_INTERVAL];
-        save_settings(&settings);
-        schedule_periodic_scan();
-    } else if (command >= CMD_ALERT && command < CMD_ALERT + ARRAYSIZE(alert_choices)) {
-        settings.alert_percent = alert_choices[command - CMD_ALERT];
-        save_settings(&settings);
-        alerted.count = 0;
-        check_alerts();
-    } else if (command == CMD_AUTOMATIC) {
-        pin_device(L"");
-    } else if (command == CMD_REFRESH) {
-        refresh_now();
-    } else if (command == CMD_AUTOSTART) {
-        set_autostart(!autostart_enabled());
-    } else if (command == CMD_WIDGET) {
-        settings.show_widget = !settings.show_widget;
-        save_settings(&settings);
-        update_display();
-    } else if (command == CMD_CUSTOMIZE) {
-        launch_customize();
-    } else if (command == CMD_REPORT) {
-        open_report();
-    } else if (command == CMD_EXIT) {
-        DestroyWindow(window);
-    }
+    if (opened)
+        PostMessageW(opened, WM_CUSTOMIZE_EXIT, 0, 0);
 }
 
 static void show_menu(int x, int y)
 {
     static BOOL open;
-    DeviceList shown = devices;
     HMENU menu;
     UINT command;
 
@@ -408,24 +342,16 @@ static void show_menu(int x, int y)
     open = TRUE;
     menu = CreatePopupMenu();
 
-    for (int i = 0; i < shown.count; i++)
-        append_device(menu, &shown.items[i], i);
-    if (!shown.count)
+    for (int i = 0; i < devices.count; i++)
+        append_device(menu, &devices.items[i]);
+    if (!devices.count)
         AppendMenuW(menu, MF_GRAYED, 0, text(scanned ? TEXT_NO_DEVICES : TEXT_SCANNING));
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, settings.pinned[0] ? MF_STRING : MF_CHECKED, CMD_AUTOMATIC, text(TEXT_AUTOMATIC));
+    AppendMenuW(menu, MF_STRING, CMD_OPEN, text(TEXT_OPEN));
     AppendMenuW(menu, MF_STRING, CMD_REFRESH, text(TEXT_REFRESH));
-    AppendMenuW(menu, MF_STRING, CMD_CUSTOMIZE, text(TEXT_CUSTOMIZE));
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    append_choices(menu, TEXT_ALERT, CMD_ALERT, alert_choices, ARRAYSIZE(alert_choices),
-                   settings.alert_percent);
-    append_choices(menu, TEXT_INTERVAL, CMD_INTERVAL, interval_choices, ARRAYSIZE(interval_choices),
-                   settings.interval_minutes);
-    AppendMenuW(menu, settings.show_widget ? MF_CHECKED : MF_STRING, CMD_WIDGET, text(TEXT_WIDGET));
-    AppendMenuW(menu, autostart_enabled() ? MF_CHECKED : MF_STRING, CMD_AUTOSTART, text(TEXT_AUTOSTART));
-    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING, CMD_REPORT, text(TEXT_REPORT));
     AppendMenuW(menu, MF_STRING, CMD_EXIT, text(TEXT_EXIT));
+    SetMenuDefaultItem(menu, CMD_OPEN, FALSE);
 
     SetForegroundWindow(window);
     command = (UINT)TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON |
@@ -433,15 +359,22 @@ static void show_menu(int x, int y)
     PostMessageW(window, WM_NULL, 0, 0);
     DestroyMenu(menu);
     open = FALSE;
-    run_command(command, &shown);
+
+    if (command == CMD_OPEN)
+        launch_customize();
+    else if (command == CMD_REFRESH)
+        refresh_now();
+    else if (command == CMD_EXIT)
+        DestroyWindow(window);
 }
 
 static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
 {
     switch (message) {
     case WM_TRAY:
-        if (LOWORD(lparam) == WM_CONTEXTMENU || LOWORD(lparam) == NIN_SELECT ||
-            LOWORD(lparam) == NIN_KEYSELECT)
+        if (LOWORD(lparam) == NIN_SELECT || LOWORD(lparam) == NIN_KEYSELECT)
+            launch_customize();
+        else if (LOWORD(lparam) == WM_CONTEXTMENU)
             show_menu(GET_X_LPARAM(wparam), GET_Y_LPARAM(wparam));
         return 0;
     case WM_WIDGET: {
@@ -458,6 +391,9 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
         customize_window = (HWND)wparam;
         if (scanned)
             send_devices(customize_window, &devices);
+        return 0;
+    case WM_CUSTOMIZE_REFRESH:
+        refresh_now();
         return 0;
     case WM_CUSTOMIZE_CHANGED:
         load_settings(&settings);
@@ -511,6 +447,7 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
     case WM_DESTROY: {
         NOTIFYICONDATAW data = {.cbSize = sizeof data, .hWnd = hwnd, .uID = 1};
         Shell_NotifyIconW(NIM_DELETE, &data);
+        close_customize();
         close_radio();
         widget_update(NULL, 0, NULL, NULL);
         PostQuitMessage(0);
@@ -546,7 +483,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
 
     CreateMutexW(NULL, FALSE, L"Local\\PulsiumSingleInstance");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
-        launch_customize();
+        if (lstrcmpiW(arguments, BACKGROUND_ARGUMENT))
+            launch_customize();
         return 0;
     }
 
@@ -566,6 +504,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
     open_radio();
     start_scan(SCAN_FULL);
     schedule_periodic_scan();
+    if (lstrcmpiW(arguments, BACKGROUND_ARGUMENT))
+        launch_customize();
 
     while (GetMessageW(&message, NULL, 0, 0) > 0) {
         TranslateMessage(&message);
