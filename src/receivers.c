@@ -1,5 +1,6 @@
 #include "hid.h"
 #include "models.h"
+#include "settings.h"
 #include "text.h"
 #include "vendor.h"
 
@@ -8,7 +9,10 @@
 #define FEATURE_DELAY_MS 120
 #define POLL_DELAY_MS 40
 #define POLL_COUNT 6
-#define RAZER_MIN_INTERVAL_MS 55000
+#define HEADSET_INTERVAL_MS 55000
+#define HEADSET_RETRY_MS 40000
+#define FORCED_INTERVAL_MS 3000
+#define TOLERATED_MISSES 1
 #define SILENT_RETRY_MS 600000
 #define SILENT_FAILURES 2
 #define MAX_REMEMBERED 32
@@ -22,19 +26,16 @@ typedef struct {
     unsigned failed_scan;
     BOOL known;
     BOOL answered;
+    BOOL identified;
+    int misses;
     uint16_t model;
     Reading reading;
+    DeviceMemory saved;
 } Remembered;
 
 static Remembered remembered[MAX_REMEMBERED];
 static int next_remembered;
 static unsigned current_scan;
-static LONG retry_requested;
-
-void retry_silent_receivers(void)
-{
-    InterlockedExchange(&retry_requested, 1);
-}
 
 static BOOL send_output(HidPort *port, Protocol protocol, const BYTE *request, int length)
 {
@@ -111,9 +112,9 @@ static BOOL read_device(const HidCollection *collection, Protocol protocol, Reme
         if (answered && protocol_has_step(protocol, STEP_CHARGING) &&
             exchange(&port, protocol, STEP_CHARGING, 1, &cable) == REPLY_VALID)
             reading->charging = cable.charging;
-        if (answered && !memory->model && protocol_has_step(protocol, STEP_MODEL) &&
+        if (answered && !memory->identified && protocol_has_step(protocol, STEP_MODEL) &&
             exchange(&port, protocol, STEP_MODEL, ATTEMPTS, &cable) == REPLY_VALID)
-            memory->model = cable.model;
+            reading->model = cable.model;
 
         if (protocol_has_step(protocol, STEP_REMOTE_OFF))
             exchange(&port, protocol, STEP_REMOTE_OFF, 1, &cable);
@@ -199,8 +200,8 @@ static BOOL run_probe(HidPort *port, const Probe *probe, Remembered *memory, Rea
         return FALSE;
     if (probe->charge && ask(port, probe->charge, 1, &extra) == REPLY_VALID)
         reading->charging = extra.charging;
-    if (probe->identify && !memory->model && ask(port, probe->identify, 1, &extra) == REPLY_VALID)
-        memory->model = extra.model;
+    if (probe->identify && !memory->identified && ask(port, probe->identify, 1, &extra) == REPLY_VALID)
+        reading->model = extra.model;
     return TRUE;
 }
 
@@ -234,6 +235,13 @@ static Remembered *recall(const wchar_t *id)
     next_remembered = (next_remembered + 1) % MAX_REMEMBERED;
     ZeroMemory(entry, sizeof *entry);
     lstrcpynW(entry->id, id, ID_CHARS);
+    if (load_device_memory(id, &entry->saved)) {
+        entry->known = TRUE;
+        entry->misses = TOLERATED_MISSES;
+        entry->model = (uint16_t)entry->saved.model;
+        entry->reading.percent = (int)entry->saved.level;
+        lstrcpyW(entry->path, entry->saved.path);
+    }
     return entry;
 }
 
@@ -255,27 +263,70 @@ static BOOL should_skip(const HidCollections *collections, const HidCollection *
            GetTickCount64() - memory->time < SILENT_RETRY_MS;
 }
 
-static BOOL read_receiver(const HidCollection *collection, const Model *model, Remembered *memory,
-                          Reading *reading)
+static ULONGLONG minimum_interval(const Model *model, const Remembered *memory, int mode)
 {
-    if (collection->vendor_id == VENDOR_RAZER && memory->known &&
-        GetTickCount64() - memory->time < RAZER_MIN_INTERVAL_MS) {
-        *reading = memory->reading;
-        return memory->answered;
-    }
-    if (!memory->answered)
-        memory->model = 0;
-    memory->answered = model->protocol == PROTOCOL_PROBE
-                           ? read_probed(collection, model, memory, reading)
-                           : read_device(collection, model->protocol, memory, reading);
-    if (reading->model)
-        memory->model = reading->model;
-    if (memory->answered) {
-        memory->known = TRUE;
-        lstrcpynW(memory->path, collection->path, MAX_PATH);
-    }
+    if (!memory->time || model->kind != KIND_HEADSET)
+        return 0;
+    if (mode & SCAN_FORCED)
+        return FORCED_INTERVAL_MS;
+    return memory->answered ? HEADSET_INTERVAL_MS : HEADSET_RETRY_MS;
+}
+
+static void remember_reading(Remembered *memory, const HidCollection *collection, const Reading *reading)
+{
+    DeviceMemory current = {.level = memory->saved.level};
+
+    memory->known = TRUE;
+    memory->misses = 0;
+    memory->failures = 0;
     memory->reading = *reading;
-    return memory->answered;
+    if (reading->model) {
+        memory->model = reading->model;
+        memory->identified = TRUE;
+    }
+    lstrcpynW(memory->path, collection->path, MAX_PATH);
+
+    current.model = memory->model;
+    if (reading->percent >= 0)
+        current.level = (DWORD)reading->percent;
+    lstrcpyW(current.path, memory->path);
+    if (current.model != memory->saved.model || current.level != memory->saved.level ||
+        lstrcmpW(current.path, memory->saved.path)) {
+        memory->saved = current;
+        save_device_memory(memory->id, &current);
+    }
+}
+
+static void remember_silence(Remembered *memory)
+{
+    memory->identified = FALSE;
+    memory->misses++;
+    if (memory->failed_scan != current_scan) {
+        memory->failures++;
+        memory->failed_scan = current_scan;
+    }
+}
+
+static BOOL read_receiver(const HidCollection *collection, const Model *model, Remembered *memory,
+                          int mode, Reading *reading)
+{
+    ULONGLONG elapsed = GetTickCount64() - memory->time;
+    BOOL recent = elapsed < minimum_interval(model, memory, mode);
+    BOOL settled = (mode & SCAN_OFFLINE_ONLY) && memory->answered;
+
+    if (!recent && !settled) {
+        memory->answered = model->protocol == PROTOCOL_PROBE
+                               ? read_probed(collection, model, memory, reading)
+                               : read_device(collection, model->protocol, memory, reading);
+        memory->time = GetTickCount64();
+        if (memory->answered)
+            remember_reading(memory, collection, reading);
+        else
+            remember_silence(memory);
+    }
+    if (memory->known)
+        *reading = memory->reading;
+    return memory->answered || (memory->known && memory->misses <= TOLERATED_MISSES);
 }
 
 static BOOL contains(const wchar_t *text_value, const wchar_t *const *words, int count)
@@ -406,7 +457,7 @@ static BOOL replaced_by_connected(const DeviceList *list, const WORD *vendors, i
 }
 
 static void scan_model(DeviceList *list, const HidCollections *collections, HidCollection *collection,
-                       const Model *model, WORD *vendors, int first)
+                       const Model *model, WORD *vendors, int first, int mode)
 {
     Reading reading = {.percent = BATTERY_UNKNOWN};
     wchar_t id[ID_CHARS + 4], name[NAME_CHARS];
@@ -421,14 +472,12 @@ static void scan_model(DeviceList *list, const HidCollections *collections, HidC
     if (already_answered(list, first, id) || should_skip(collections, collection, model, memory))
         return;
 
-    answered = read_receiver(collection, model, memory, &reading);
-    memory->time = GetTickCount64();
-    if (answered) {
-        memory->failures = 0;
-    } else if (memory->failed_scan != current_scan) {
-        memory->failures++;
-        memory->failed_scan = current_scan;
-    }
+    if ((mode & SCAN_OFFLINE_ONLY) && model->quiet && !memory->known)
+        return;
+
+    answered = read_receiver(collection, model, memory, mode, &reading);
+    if (!memory->answered && (memory->known || !model->quiet))
+        list->recheck = TRUE;
     if (!answered && model->quiet && (!memory->known || model->bluetooth))
         return;
 
@@ -441,20 +490,19 @@ static void scan_model(DeviceList *list, const HidCollections *collections, HidC
     device->kind = kind_of(collection, model);
     device->has_receiver = !model->bluetooth;
     device->connected = answered;
-    if (answered) {
+    device->charging = answered && reading.charging;
+    if (answered || memory->known)
         device->battery = reading.percent < 0 ? BATTERY_UNKNOWN : reading.percent;
-        device->charging = reading.charging;
-    }
 }
 
-void scan_receivers(DeviceList *list, HidCollections *collections)
+void scan_receivers(DeviceList *list, HidCollections *collections, int mode)
 {
     WORD vendors[MAX_DEVICES] = {0};
     BOOL drop[MAX_DEVICES] = {0};
     int first = list->count, kept = first;
 
     current_scan++;
-    if (InterlockedExchange(&retry_requested, 0))
+    if (mode & SCAN_FORCED)
         for (int i = 0; i < MAX_REMEMBERED; i++)
             remembered[i].failures = 0;
     for (int i = 0; i < collections->count; i++) {
@@ -462,7 +510,7 @@ void scan_receivers(DeviceList *list, HidCollections *collections)
         const Model *model = next_model(collection, NULL);
 
         while (model) {
-            scan_model(list, collections, collection, model, vendors, first);
+            scan_model(list, collections, collection, model, vendors, first, mode);
             model = model->slot ? next_model(collection, model) : NULL;
         }
     }

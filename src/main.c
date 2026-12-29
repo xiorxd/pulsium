@@ -20,8 +20,12 @@
 #define DEVICE_SETTLE_MS 2000
 #define DEVICE_FOLLOWUP_MS 12000
 #define BUSY_FEEDBACK_MS 700
+#define RETRY_MS 4000
+#define RECHECK_MS 20000
+#define RECHECK_TOLERANCE_MS 5000
+#define USER_AWAY_MS 60000
 
-enum { TIMER_PERIODIC = 1, TIMER_SETTLE, TIMER_FOLLOWUP, TIMER_BUSY };
+enum { TIMER_PERIODIC = 1, TIMER_SETTLE, TIMER_FOLLOWUP, TIMER_BUSY, TIMER_RETRY, TIMER_RECHECK };
 
 enum {
     CMD_REFRESH = 1,
@@ -45,6 +49,7 @@ static Settings settings;
 static DeviceList devices;
 static DeviceList alerted, filled;
 static BOOL scanned, scanning, rescan;
+static int pending_mode;
 static HICON tray_icon;
 static HANDLE radio;
 static HDEVNOTIFY radio_events;
@@ -179,27 +184,29 @@ static void check_alerts(void)
     }
 }
 
-static DWORD WINAPI scan_thread(void *unused)
+static DWORD WINAPI scan_thread(void *mode)
 {
     DeviceList *list = HeapAlloc(GetProcessHeap(), 0, sizeof *list);
 
-    (void)unused;
     if (list)
-        scan_devices(list);
+        scan_devices(list, (int)(INT_PTR)mode);
     if (!PostMessageW(window, WM_SCAN_DONE, 0, (LPARAM)list) && list)
         HeapFree(GetProcessHeap(), 0, list);
     return 0;
 }
 
-static void start_scan(void)
+static void start_scan(int mode)
 {
     HANDLE thread;
 
     if (scanning) {
+        pending_mode = rescan ? (pending_mode & mode & SCAN_OFFLINE_ONLY) |
+                                    ((pending_mode | mode) & SCAN_FORCED)
+                              : mode;
         rescan = TRUE;
         return;
     }
-    thread = CreateThread(NULL, 128 * 1024, scan_thread, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+    thread = CreateThread(NULL, 128 * 1024, scan_thread, (void *)(INT_PTR)mode, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
     if (!thread)
         return;
     SetThreadPriority(thread, THREAD_PRIORITY_LOWEST);
@@ -217,12 +224,27 @@ static void keep_last_levels(DeviceList *list)
     }
 }
 
+static BOOL user_is_away(void)
+{
+    LASTINPUTINFO last = {.cbSize = sizeof last};
+
+    return GetLastInputInfo(&last) && GetTickCount() - last.dwTime > USER_AWAY_MS;
+}
+
+static void schedule_recheck(void)
+{
+    if (devices.recheck)
+        SetCoalescableTimer(window, TIMER_RECHECK, RECHECK_MS, NULL, RECHECK_TOLERANCE_MS);
+    else
+        KillTimer(window, TIMER_RECHECK);
+}
+
 static void refresh_now(void)
 {
-    retry_silent_receivers();
     widget_set_busy(TRUE);
     SetTimer(window, TIMER_BUSY, BUSY_FEEDBACK_MS, NULL);
-    start_scan();
+    SetTimer(window, TIMER_RETRY, RETRY_MS, NULL);
+    start_scan(SCAN_FORCED);
 }
 
 static void finish_scan(DeviceList *list)
@@ -234,6 +256,7 @@ static void finish_scan(DeviceList *list)
         devices = *list;
         HeapFree(GetProcessHeap(), 0, list);
         scanned = TRUE;
+        schedule_recheck();
         update_display();
         if (customize_window)
             send_devices(customize_window, &devices);
@@ -241,7 +264,7 @@ static void finish_scan(DeviceList *list)
     }
     if (rescan) {
         rescan = FALSE;
-        start_scan();
+        start_scan(pending_mode);
     }
 }
 
@@ -460,17 +483,30 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPAR
             }
             return 0;
         }
+        if (wparam == TIMER_RECHECK) {
+            if (!user_is_away())
+                start_scan(SCAN_OFFLINE_ONLY);
+            return 0;
+        }
+        if (wparam == TIMER_RETRY) {
+            KillTimer(hwnd, TIMER_RETRY);
+            if (devices.recheck)
+                start_scan(SCAN_OFFLINE_ONLY | SCAN_FORCED);
+            return 0;
+        }
         if (wparam != TIMER_PERIODIC)
             KillTimer(hwnd, wparam);
         open_radio();
-        start_scan();
+        start_scan(SCAN_FULL);
         return 0;
     case WM_DEVICECHANGE:
         on_device_change(wparam, (const DEV_BROADCAST_HDR *)lparam);
         return TRUE;
     case WM_POWERBROADCAST:
-        if (wparam == PBT_APMRESUMEAUTOMATIC)
+        if (wparam == PBT_APMRESUMEAUTOMATIC) {
             SetTimer(hwnd, TIMER_SETTLE, DEVICE_SETTLE_MS, NULL);
+            SetTimer(hwnd, TIMER_FOLLOWUP, DEVICE_FOLLOWUP_MS, NULL);
+        }
         return TRUE;
     case WM_DESTROY: {
         NOTIFYICONDATAW data = {.cbSize = sizeof data, .hWnd = hwnd, .uID = 1};
@@ -528,7 +564,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
 
     update_tray(NIM_ADD);
     open_radio();
-    start_scan();
+    start_scan(SCAN_FULL);
     schedule_periodic_scan();
 
     while (GetMessageW(&message, NULL, 0, 0) > 0) {

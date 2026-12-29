@@ -17,16 +17,17 @@ Device *add_device(DeviceList *list, const wchar_t *id, const wchar_t *name)
     return device;
 }
 
-void scan_devices(DeviceList *list)
+void scan_devices(DeviceList *list, int mode)
 {
     HidCollections *collections = HeapAlloc(GetProcessHeap(), 0, sizeof *collections);
 
     AcquireSRWLockExclusive(&scan_lock);
     list->count = 0;
+    list->recheck = FALSE;
     if (collections) {
         hid_enumerate(collections);
-        scan_receivers(list, collections);
-        scan_logitech(list, collections);
+        scan_receivers(list, collections, mode);
+        scan_logitech(list, collections, mode);
         HeapFree(GetProcessHeap(), 0, collections);
     }
     scan_bluetooth(list);

@@ -177,7 +177,7 @@ Göstergeye tıklamak hiçbir şey açmaz; yalnızca sağındaki yenileme düğm
 - **Belirli bir cihazı simgede göstermek için** listeden o cihaza tıklayın.
 - **Otomatik seçime dönmek için** "En düşük pili göster" seçeneğine tıklayın.
 - `~` işareti değerin yaklaşık olduğunu belirtir. Bu cihazlar kesin yüzde yerine seviye veya voltaj bildirir.
-- USB alıcısı takılı olup yanıt vermeyen cihazlar "Uykuda veya kapalı" görünür. Cihazı kullanıp "Şimdi yenile"ye tıklamanız yeterlidir.
+- USB alıcısı takılı olup yanıt vermeyen cihazlar "Uykuda veya kapalı" görünür. Cihazı uyandırıp yenileme düğmesine tıklayın veya kısa bir süre bekleyin. Uyuyan cihazın adı ve bilinen son yüzdesi, bilgisayar yeniden başlasa da korunur.
 
 Menü, Windows'un dili Türkçeyse Türkçe, değilse İngilizce açılır. Dili özelleştirme penceresinden sabitleyebilirsiniz.
 
@@ -241,7 +241,7 @@ Listede olmayan bir model "ATK Fare" gibi genel bir adla görünür; **Cihazlar*
 | Çubuğa sağ tıklayınca menüyü aç | Açık, kapalı | Kapalı |
 | Dil | Otomatik, Türkçe, English | Otomatik |
 
-Ayarlar `HKEY_CURRENT_USER\Software\Pulsium` altında saklanır. Bilgisayara takılan alıcılar ve Bluetooth bağlantıları yenileme aralığını beklemeden, birkaç saniye içinde fark edilir. Alıcısı takılı bir cihazın açılıp kapanması ise bir sonraki yenilemede görünür. Razer cihazlara, bağlantıları etkilenmesin diye dakikada en fazla bir kez sorgu gönderilir.
+Ayarlar `HKEY_CURRENT_USER\Software\Pulsium` altında saklanır. Bilgisayara takılan alıcılar ve Bluetooth bağlantıları yenileme aralığını beklemeden, birkaç saniye içinde fark edilir. Uyuyan veya kapalı bir cihaz varken Pulsium, siz bilgisayarı kullandığınız sürece yaklaşık 20 saniyede bir yalnızca o cihazı yoklar; uyanan cihaz böylece kısa sürede görünür. Kulaklıklar, bağlantıları etkilenmesin diye kendiliğinden daha seyrek (yaklaşık 40-60 saniyede bir) sorulur; yenileme düğmesi ise bu beklemeyi atlar. Uyanık cihazlara bu yoklamada sorgu gönderilmez, pilleri harcanmaz.
 
 ## Kaynak tüketimi
 
@@ -352,7 +352,7 @@ git tag v1.3.0 && git push origin v1.3.0
 | `src/text.c` | Türkçe ve İngilizce metinler |
 | `src/settings.c` | Kayıtlı ayarlar |
 
-Yeni bir model çoğu zaman `src/models.c` tablosuna ürün kimliğini eklemekle desteklenir. Yeni bir protokol için `src/probes.c` dosyasına isteği, yanıtın nasıl tanınacağını ve yüzdenin hangi baytta olduğunu, `tests/test_probe.c` dosyasına da gerçek bir yanıt örneğini ekleyin. `make preview`, arayüzü örnek cihazlarla gösteren `build/preview.exe` dosyasını üretir. Göndermeden önce `make test` ve `make` komutlarının uyarısız bittiğini kontrol edin.
+Yeni bir model çoğu zaman `src/models.c` tablosuna ürün kimliğini eklemekle desteklenir. Yeni bir protokol için `src/probes.c` dosyasına isteği, yanıtın nasıl tanınacağını ve yüzdenin hangi baytta olduğunu, `tests/test_probe.c` dosyasına da gerçek bir yanıt örneğini ekleyin. `make sleep-test`, cihazların uyuyup uyanmasını sınayan ve Windows'ta çalışan `build/test_sleep.exe` dosyasını üretir. `make preview`, arayüzü örnek cihazlarla gösteren `build/preview.exe` dosyasını üretir. Göndermeden önce `make test` ve `make` komutlarının uyarısız bittiğini kontrol edin.
 
 ## Teşekkür
 

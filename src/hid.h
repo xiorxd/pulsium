@@ -51,7 +51,7 @@ BOOL hid_set_feature(HidPort *port, const BYTE *report, int length);
 int hid_get_feature(HidPort *port, BYTE report_id, BYTE report[HID_MAX_REPORT]);
 int hid_get_input(HidPort *port, BYTE report_id, BYTE report[HID_MAX_REPORT]);
 
-void scan_logitech(DeviceList *list, const HidCollections *collections);
-void scan_receivers(DeviceList *list, HidCollections *collections);
+void scan_logitech(DeviceList *list, const HidCollections *collections, int mode);
+void scan_receivers(DeviceList *list, HidCollections *collections, int mode);
 
 #endif

@@ -119,11 +119,11 @@ void setting_range(const Settings *settings, const DWORD *value, DWORD *low, DWO
     }
 }
 
-static void device_key(const Device *device, wchar_t key[ID_CHARS + 32])
+static void device_key(const wchar_t *id, wchar_t key[ID_CHARS + 32])
 {
     int length = wsprintfW(key, L"%s", DEVICES_KEY);
 
-    lstrcpynW(key + length, device->id, ID_CHARS);
+    lstrcpynW(key + length, id, ID_CHARS);
     for (wchar_t *c = key + length; *c; c++)
         if (*c == L'\\')
             *c = L'|';
@@ -134,7 +134,7 @@ void save_device_preferences(const Device *device, DWORD order)
     wchar_t key[ID_CHARS + 32];
     DWORD hidden = device->hidden != 0, kind = device->kind;
 
-    device_key(device, key);
+    device_key(device->id, key);
     RegSetKeyValueW(HKEY_CURRENT_USER, key, L"Order", REG_DWORD, &order, sizeof order);
     RegSetKeyValueW(HKEY_CURRENT_USER, key, L"Hidden", REG_DWORD, &hidden, sizeof hidden);
     if (device->kind != device->detected_kind)
@@ -147,6 +147,34 @@ void save_device_preferences(const Device *device, DWORD order)
         RegDeleteKeyValueW(HKEY_CURRENT_USER, key, L"Name");
 }
 
+BOOL load_device_memory(const wchar_t *id, DeviceMemory *memory)
+{
+    wchar_t key[ID_CHARS + 32];
+    DWORD size = sizeof(DWORD), path_size = sizeof memory->path;
+
+    ZeroMemory(memory, sizeof *memory);
+    device_key(id, key);
+    if (RegGetValueW(HKEY_CURRENT_USER, key, L"LastLevel", RRF_RT_REG_DWORD, NULL, &memory->level, &size) ||
+        memory->level > 100)
+        return FALSE;
+    size = sizeof(DWORD);
+    if (RegGetValueW(HKEY_CURRENT_USER, key, L"Model", RRF_RT_REG_DWORD, NULL, &memory->model, &size))
+        memory->model = 0;
+    if (RegGetValueW(HKEY_CURRENT_USER, key, L"Path", RRF_RT_REG_SZ, NULL, memory->path, &path_size))
+        memory->path[0] = L'\0';
+    return TRUE;
+}
+
+void save_device_memory(const wchar_t *id, const DeviceMemory *memory)
+{
+    wchar_t key[ID_CHARS + 32];
+
+    device_key(id, key);
+    RegSetKeyValueW(HKEY_CURRENT_USER, key, L"LastLevel", REG_DWORD, &memory->level, sizeof memory->level);
+    RegSetKeyValueW(HKEY_CURRENT_USER, key, L"Model", REG_DWORD, &memory->model, sizeof memory->model);
+    write_string(key, L"Path", memory->path);
+}
+
 void apply_device_preferences(DeviceList *list)
 {
     for (int i = 0; i < list->count; i++) {
@@ -154,7 +182,7 @@ void apply_device_preferences(DeviceList *list)
         wchar_t key[ID_CHARS + 32];
         DWORD number, size = sizeof number, name_size = sizeof device->name;
 
-        device_key(device, key);
+        device_key(device->id, key);
         if (!device->original_name[0]) {
             lstrcpyW(device->original_name, device->name);
             device->detected_kind = device->kind;

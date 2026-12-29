@@ -55,7 +55,7 @@ void write_report(HANDLE output, BOOL detailed)
         write_line(L"[I/O]");
         hid_set_trace(write_line);
     }
-    scan_devices(list);
+    scan_devices(list, SCAN_FORCED);
     hid_set_trace(NULL);
     if (detailed)
         write_line(L"[Devices]");

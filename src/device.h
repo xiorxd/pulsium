@@ -31,13 +31,19 @@ typedef struct {
     DWORD order;
 } Device;
 
+typedef enum {
+    SCAN_FULL = 0,
+    SCAN_OFFLINE_ONLY = 1,
+    SCAN_FORCED = 2
+} ScanMode;
+
 typedef struct {
+    BOOL recheck;
     int count;
     Device items[MAX_DEVICES];
 } DeviceList;
 
-void scan_devices(DeviceList *list);
-void retry_silent_receivers(void);
+void scan_devices(DeviceList *list, int mode);
 void scan_bluetooth(DeviceList *list);
 void scan_xinput(DeviceList *list);
 

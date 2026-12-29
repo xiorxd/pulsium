@@ -31,6 +31,11 @@ test: | build
 	./build/test_vendor
 	./build/test_probe
 
+sleep-test: build/test_sleep.exe
+
+build/test_sleep.exe: tests/test_sleep.c $(filter-out build/hid.o build/scan.o build/main.o build/report.o build/customize.o build/widget.o build/resources.o,$(OBJECTS))
+	$(CC_WIN) $(CFLAGS) -Isrc -municode -static -o $@ $^ $(LDLIBS)
+
 preview: build/preview.exe
 
 build/preview.exe: tests/preview.c $(filter-out build/scan.o,$(OBJECTS))
@@ -39,4 +44,4 @@ build/preview.exe: tests/preview.c $(filter-out build/scan.o,$(OBJECTS))
 clean:
 	rm -rf build
 
-.PHONY: test preview clean
+.PHONY: test sleep-test preview clean

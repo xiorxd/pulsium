@@ -13,23 +13,25 @@ typedef struct {
 typedef struct {
     wchar_t id[ID_CHARS];
     HidppProfile profile;
+    Device last;
+    BOOL seen;
 } CachedProfile;
 
 static CachedProfile cache[MAX_PROFILES];
 static int cache_next;
 
-static HidppProfile *cached_profile(const wchar_t *id)
+static CachedProfile *recall(const wchar_t *id)
 {
     CachedProfile *entry;
 
     for (int i = 0; i < MAX_PROFILES; i++)
         if (!lstrcmpW(cache[i].id, id))
-            return &cache[i].profile;
+            return &cache[i];
     entry = &cache[cache_next];
     cache_next = (cache_next + 1) % MAX_PROFILES;
     ZeroMemory(entry, sizeof *entry);
     lstrcpynW(entry->id, id, ID_CHARS);
-    return &entry->profile;
+    return entry;
 }
 
 static bool send_report(void *ctx, const uint8_t *report, int length)
@@ -66,10 +68,17 @@ static DeviceKind kind_of(uint8_t type)
     }
 }
 
+static void remember(CachedProfile *entry, const Device *device)
+{
+    entry->last = *device;
+    entry->seen = TRUE;
+}
+
 static void report_device(DeviceList *list, const HidppTransport *transport,
                           const wchar_t *endpoint, uint8_t index, HidppPresence presence)
 {
     wchar_t id[ID_CHARS], name[NAME_CHARS];
+    CachedProfile *entry;
     HidppProfile *profile;
     HidppBattery battery;
     Device *device;
@@ -79,9 +88,17 @@ static void report_device(DeviceList *list, const HidppTransport *transport,
         return;
 
     wsprintfW(id, L"%s#%u", endpoint, index);
-    profile = cached_profile(id);
-    if (presence == HIDPP_ONLINE && !profile->ready)
-        hidpp_load_profile(transport, index, profile);
+    entry = recall(id);
+    profile = &entry->profile;
+    if (presence == HIDPP_ONLINE && !profile->ready) {
+        HidppProfile fresh;
+        hidpp_load_profile(transport, index, &fresh);
+        if (!fresh.name[0]) {
+            lstrcpyA(fresh.name, profile->name);
+            fresh.type = profile->type;
+        }
+        *profile = fresh;
+    }
     if (index == HIDPP_DIRECT && !profile->battery_index)
         return;
     if (index != HIDPP_DIRECT && !profile->name[0])
@@ -99,6 +116,8 @@ static void report_device(DeviceList *list, const HidppTransport *transport,
     device->kind = profile->name[0] ? kind_of(profile->type) : KIND_OTHER;
     if (presence == HIDPP_OFFLINE) {
         profile->ready = false;
+        list->recheck = TRUE;
+        remember(entry, device);
         return;
     }
     device->connected = TRUE;
@@ -109,6 +128,34 @@ static void report_device(DeviceList *list, const HidppTransport *transport,
         device->charging = battery.charging;
         device->approximate = battery.approximate;
     }
+    list->recheck |= !device->connected;
+    remember(entry, device);
+}
+
+static CachedProfile *find_seen(const wchar_t *id)
+{
+    for (int i = 0; i < MAX_PROFILES; i++)
+        if (cache[i].seen && !lstrcmpW(cache[i].id, id))
+            return &cache[i];
+    return NULL;
+}
+
+static BOOL reuse_connected(DeviceList *list, const wchar_t *endpoint, uint8_t index)
+{
+    wchar_t id[ID_CHARS];
+    CachedProfile *entry;
+    Device *device;
+
+    wsprintfW(id, L"%s#%u", endpoint, index);
+    entry = find_seen(id);
+    if (!entry)
+        return TRUE;
+    if (!entry->last.connected)
+        return FALSE;
+    device = add_device(list, id, entry->last.name);
+    if (device)
+        *device = entry->last;
+    return TRUE;
 }
 
 static BOOL is_channel(const HidCollection *collection, int length)
@@ -127,10 +174,24 @@ static const HidCollection *find_short(const HidCollections *collections, const 
 }
 
 static void scan_endpoint(DeviceList *list, const HidCollection *long_channel,
-                          const HidCollection *short_channel)
+                          const HidCollection *short_channel, int mode)
 {
     Link link = {.count = 0};
     HidppTransport transport = {&link, false, send_report, receive_report};
+    const wchar_t *id = long_channel->interface_id;
+    BOOL pending[HIDPP_MAX_PAIRED + 1] = {0};
+    BOOL quick = mode & SCAN_OFFLINE_ONLY, any = !quick, direct = !quick;
+
+    if (quick) {
+        direct = !reuse_connected(list, id, HIDPP_DIRECT);
+        any = direct;
+        for (uint8_t index = 1; index <= HIDPP_MAX_PAIRED; index++) {
+            pending[index] = !reuse_connected(list, id, index);
+            any |= pending[index];
+        }
+    }
+    if (!any)
+        return;
 
     for (int i = 0; i < 2; i++)
         if (hid_open(&link.ports[i], i ? long_channel : short_channel))
@@ -138,13 +199,13 @@ static void scan_endpoint(DeviceList *list, const HidCollection *long_channel,
     transport.use_short = link.ports[0].file != INVALID_HANDLE_VALUE;
 
     if (link.ports[1].file != INVALID_HANDLE_VALUE) {
-        HidppPresence presence = hidpp_ping(&transport, HIDPP_DIRECT);
+        HidppPresence presence = quick && !direct ? HIDPP_RECEIVER : hidpp_ping(&transport, HIDPP_DIRECT);
         if (presence == HIDPP_RECEIVER) {
             for (uint8_t index = 1; index <= HIDPP_MAX_PAIRED; index++)
-                report_device(list, &transport, long_channel->interface_id, index,
-                              hidpp_ping(&transport, index));
+                if (!quick || pending[index])
+                    report_device(list, &transport, id, index, hidpp_ping(&transport, index));
         } else {
-            report_device(list, &transport, long_channel->interface_id, HIDPP_DIRECT, presence);
+            report_device(list, &transport, id, HIDPP_DIRECT, presence);
         }
     }
     hid_close(&link.ports[0]);
@@ -169,14 +230,14 @@ static void drop_offline_duplicates(DeviceList *list, int first)
     list->count = kept;
 }
 
-void scan_logitech(DeviceList *list, const HidCollections *collections)
+void scan_logitech(DeviceList *list, const HidCollections *collections, int mode)
 {
     int first = list->count;
 
     for (int i = 0; i < collections->count; i++) {
         const HidCollection *collection = &collections->items[i];
         if (is_channel(collection, HIDPP_LONG_LEN))
-            scan_endpoint(list, collection, find_short(collections, collection->interface_id));
+            scan_endpoint(list, collection, find_short(collections, collection->interface_id), mode);
     }
     drop_offline_duplicates(list, first);
 }

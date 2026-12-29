@@ -24,7 +24,7 @@ jobs:
           exit 1
       - run: make test
       - run: make
-      - run: make preview
+      - run: make preview sleep-test
       - uses: actions/upload-artifact@v7
         with:
           name: pulsium
@@ -33,7 +33,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: preview
-          path: build/preview.exe
+          path: |
+            build/preview.exe
+            build/test_sleep.exe
 
   smoke:
     needs: build
@@ -94,6 +96,8 @@ jobs:
             [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
             $image.Save("$pwd\$name.png")
           }
+          .\test_sleep.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer }
           Start-Sleep 5
           Start-Process .\preview.exe

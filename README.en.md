@@ -37,7 +37,7 @@ The notification icon shows the lowest battery among connected devices: green ab
 
 Click the notification icon to list every device. Click a device to keep it on the notification icon, or **Show lowest battery** to go back to automatic. `~` marks an approximate value. If a device is missing, wake it, choose **Diagnostic report** and attach the file to an [issue](https://github.com/xiorxd/pulsium/issues). It contains model ids and raw battery replies, no serial numbers or key presses.
 
-The same menu sets the low battery alert (off, 10, 20, 30%; default 20%) and the refresh interval (1, 5, 15, 30 minutes; default 5). Receivers and Bluetooth connections are picked up within seconds regardless of the interval; a device switching on or off behind a receiver shows at the next refresh.
+The same menu sets the low battery alert (off, 10, 20, 30%; default 20%) and the refresh interval (1, 5, 15, 30 minutes; default 5). Receivers and Bluetooth connections are picked up within seconds regardless of the interval; while a device behind a receiver is asleep, only that device is checked about every 20 seconds (headsets every 40-60) as long as you are using the PC. The refresh button skips the wait.
 
 ### Customize
 

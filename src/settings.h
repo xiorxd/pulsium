@@ -63,6 +63,15 @@ void setting_range(const Settings *settings, const DWORD *value, DWORD *low, DWO
 void save_device_preferences(const Device *device, DWORD order);
 void apply_device_preferences(DeviceList *list);
 
+typedef struct {
+    DWORD model;
+    DWORD level;
+    wchar_t path[MAX_PATH];
+} DeviceMemory;
+
+BOOL load_device_memory(const wchar_t *id, DeviceMemory *memory);
+void save_device_memory(const wchar_t *id, const DeviceMemory *memory);
+
 BOOL taskbar_is_light(void);
 BOOL apps_are_light(void);
 DWORD resolve_color(const Settings *settings, const DWORD *color);

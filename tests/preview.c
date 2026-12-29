@@ -23,8 +23,10 @@ static void sample(DeviceList *list, const wchar_t *name, DeviceKind kind, int b
     device->charging = charging;
 }
 
-void scan_devices(DeviceList *list)
+void scan_devices(DeviceList *list, int mode)
 {
+    (void)mode;
+    list->recheck = FALSE;
     list->count = 0;
     sample(list, L"ATK F1 Ultimate", KIND_MOUSE, 85, TRUE, FALSE);
     sample(list, L"MCHOSE G75 Pro", KIND_KEYBOARD, 15, TRUE, FALSE);
